@@ -10,7 +10,7 @@ import { streamSSE } from 'hono/streaming';
 import type { RunRequest } from '../shared/types.ts';
 import { runAgent } from './agent.ts';
 import { checkRequest, clientIp, makeLimiter } from './limits.ts';
-import { hasKey, MODEL, openRouter } from './model.ts';
+import { hasKey, modelName, openRouter } from './model.ts';
 
 const app = new Hono();
 const limit = makeLimiter(Number(process.env.RUNS_PER_HOUR_PER_IP) || 20, Number(process.env.RUNS_PER_DAY) || 300);
@@ -18,7 +18,7 @@ const limit = makeLimiter(Number(process.env.RUNS_PER_HOUR_PER_IP) || 20, Number
 app.use(secureHeaders({ contentSecurityPolicy: { defaultSrc: ["'self'"], imgSrc: ["'self'", 'data:', 'blob:'], styleSrc: ["'self'", "'unsafe-inline'"], fontSrc: ["'self'", 'data:'] } }));
 app.use('/assets/*', compress(), async (c, next) => { await next(); c.header('Cache-Control', 'public, max-age=31536000, immutable'); });
 app.use('/recordings/*', compress());
-app.get('/api/health', c => c.json({ live: hasKey(), model: MODEL }));
+app.get('/api/health', c => c.json({ live: hasKey(), model: modelName() }));
 
 app.post('/api/run', bodyLimit({ maxSize: 8 * 1024 * 1024, onError: c => c.json({ error: 'Those photos are too large together. Remove one and try again.' }, 413) }), async c => {
   if (!hasKey()) return c.json({ error: 'Live runs are off because no AI key is set.' }, 503);
@@ -43,4 +43,4 @@ app.use('/*', serveStatic({ root: './dist' }));
 app.get('*', c => { try { return c.html(readFileSync('./dist/index.html', 'utf8')); } catch { return c.text('Run "npm run build" first.', 500); } });
 
 const port = Number(process.env.PORT) || 8787;
-serve({ fetch: app.fetch, port }, () => console.log(`Day 16 on http://localhost:${port} (${hasKey() ? `live, ${MODEL}` : 'recorded runs only, no key set'})`));
+serve({ fetch: app.fetch, port }, () => console.log(`Day 16 on http://localhost:${port} (${hasKey() ? `live, ${modelName()}` : 'recorded runs only, no key set'})`));
