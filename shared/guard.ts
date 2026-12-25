@@ -130,8 +130,11 @@ export function checkLetterKind(kind: LetterKind, facts: Facts, today: string): 
 
 /** The 15 days start only when the bank really has the papers, so the quote must say so. */
 export function saysReceived(quote: string): boolean {
-  if (/\b(please|kindly|must|should|to be|not)\b/i.test(quote)) return false;
-  return /\b(received|acknowledged?|accepted|submitted|handed|gave|given|deposited)\b/i.test(quote);
+  // "It has not paid" says nothing about the papers, so it must not cancel the rest of the quote.
+  const q = squash(quote).replace(/(?:\bnot|n't)\s+(?:yet\s+)?(?:been\s+)?(?:paid|pay|settled|replied|responded|answered)\b/g, ' ');
+  if (/\b(please|kindly|must|should|to be|not|once|if|unless|until|except|missing|incomplete)\b|n't\b/.test(q)) return false;
+  return /\b(received|acknowledged?|accepted|submitted|handed|gave|given|deposited)\b/.test(q)
+    || /\b(?:has|had|have|got|holds?)\s+(?:(?:all|every|each|the|my|our|your|of|complete|full|required|necessary|set)\s+){0,5}(?:documents?|papers?|paperwork|everything)\b/.test(q);
 }
 
 /** Checks that a value is really what its quote says. */
