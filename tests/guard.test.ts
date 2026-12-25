@@ -100,3 +100,16 @@ test('still passes every letter and message in the recorded runs', () => {
   }
   assert.equal(seen, 12);
 });
+
+test('stays fast on a paper built to stall the number patterns', () => {
+  for (const unit of ['1 lakh ', 'one lakh ', '1 late ', 'one-', '1,', 'one hundred and one ']) {
+    const doc: Doc = { id: 'h', title: 'Hostile', kind: 'text', from: 'bank', text: unit.repeat(20_000).slice(0, 20_000) };
+    const start = performance.now();
+    checkText('Hello', facts, [doc, doc, doc], '2026-12-23');
+    assert.ok(performance.now() - start < 250, `${unit} took ${Math.round(performance.now() - start)} ms`);
+  }
+});
+test('still reads a number with every scale in it', () => {
+  const long: Doc = { ...docs[0]!, text: 'one crore two lakh three thousand four hundred and five days' };
+  assert.deepEqual(checkText('It took 10203405 days.', facts, [long], '2026-12-23'), []);
+});

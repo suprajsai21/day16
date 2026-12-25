@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { serve } from '@hono/node-server';
+import { getConnInfo } from '@hono/node-server/conninfo';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
 import { compress } from 'hono/compress';
@@ -8,7 +9,7 @@ import { secureHeaders } from 'hono/secure-headers';
 import { streamSSE } from 'hono/streaming';
 import type { RunRequest } from '../shared/types.ts';
 import { runAgent } from './agent.ts';
-import { checkRequest, makeLimiter } from './limits.ts';
+import { checkRequest, clientIp, makeLimiter } from './limits.ts';
 import { hasKey, MODEL, openRouter } from './model.ts';
 
 const app = new Hono();
@@ -24,7 +25,7 @@ app.post('/api/run', bodyLimit({ maxSize: 8 * 1024 * 1024, onError: c => c.json(
   const body = await c.req.json<RunRequest>().catch(() => null);
   const bad = checkRequest(body);
   if (bad) return c.json({ error: bad }, 400);
-  const ip = c.req.header('x-real-ip') ?? c.req.header('x-forwarded-for')?.split(',').at(-1)?.trim() ?? 'local';
+  const ip = clientIp(c.req.header('x-real-ip'), getConnInfo(c).remote.address, process.env.TRUST_PROXY === '1');
   const over = limit(ip);
   if (over) return c.json({ error: over }, 429);
 
