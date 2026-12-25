@@ -16,8 +16,8 @@ export function makeLimiter(perHour: number, perDay: number, now = () => Date.no
   };
 }
 
-/** The visitor's address. A forwarded header can be faked, so it only counts behind a proxy that sets it (TRUST_PROXY=1). */
-export const clientIp = (realIp: string | undefined, socket: string | undefined, trustProxy: boolean) => (trustProxy && realIp) || socket || 'unknown';
+/** The visitor's address. A forwarded header can be faked, so one is read only if the host is known to set it (CLIENT_IP_HEADER). */
+export const clientIp = (header: (name: string) => string | undefined, socket: string | undefined, trusted: string | undefined) => (trusted && header(trusted)) || socket || 'unknown';
 
 const MAX_DOCS = 20, MAX_IMAGES = 6, MAX_TEXT = 20_000, MAX_ALL_TEXT = 60_000, MAX_STATE = 100_000;
 export const LANGUAGES = ['English', 'Hindi', 'Tamil', 'Telugu', 'Bengali'];

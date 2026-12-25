@@ -101,6 +101,10 @@ npm test                # 128 tests: engine, guard, tools, agent loop, limits, t
 docker build -t day16 . && docker run -p 8787:8787 -e OPENROUTER_API_KEY=... day16
 ```
 
+To host your own copy for free, use the button. Render asks for your OpenRouter key; set a credit limit on that key first.
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/suprajsai21/day16)
+
 **Stack:** TypeScript, React, Vite, Hono, Node's own test runner. The model is Claude Haiku 5.5 through OpenRouter, at about a third of a US cent per step in our recorded runs.
 
 **Pitch deck:** [docs/day-16-pitch.pptx](docs/day-16-pitch.pptx)
