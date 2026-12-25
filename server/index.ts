@@ -1,0 +1,45 @@
+import { readFileSync } from 'node:fs';
+import { serve } from '@hono/node-server';
+import { serveStatic } from '@hono/node-server/serve-static';
+import { Hono } from 'hono';
+import { compress } from 'hono/compress';
+import { bodyLimit } from 'hono/body-limit';
+import { secureHeaders } from 'hono/secure-headers';
+import { streamSSE } from 'hono/streaming';
+import type { RunRequest } from '../shared/types.ts';
+import { runAgent } from './agent.ts';
+import { checkRequest, makeLimiter } from './limits.ts';
+import { hasKey, MODEL, openRouter } from './model.ts';
+
+const app = new Hono();
+const limit = makeLimiter(Number(process.env.RUNS_PER_HOUR_PER_IP) || 20, Number(process.env.RUNS_PER_DAY) || 300);
+
+app.use(secureHeaders({ contentSecurityPolicy: { defaultSrc: ["'self'"], imgSrc: ["'self'", 'data:', 'blob:'], styleSrc: ["'self'", "'unsafe-inline'"], fontSrc: ["'self'", 'data:'] } }));
+app.use('/assets/*', compress(), async (c, next) => { await next(); c.header('Cache-Control', 'public, max-age=31536000, immutable'); });
+app.use('/recordings/*', compress());
+app.get('/api/health', c => c.json({ live: hasKey(), model: MODEL }));
+
+app.post('/api/run', bodyLimit({ maxSize: 8 * 1024 * 1024, onError: c => c.json({ error: 'Those photos are too large together. Remove one and try again.' }, 413) }), async c => {
+  if (!hasKey()) return c.json({ error: 'Live runs are off because no AI key is set.' }, 503);
+  const body = await c.req.json<RunRequest>().catch(() => null);
+  const bad = checkRequest(body);
+  if (bad) return c.json({ error: bad }, 400);
+  const ip = c.req.header('x-real-ip') ?? c.req.header('x-forwarded-for')?.split(',').at(-1)?.trim() ?? 'local';
+  const over = limit(ip);
+  if (over) return c.json({ error: over }, 429);
+
+  c.header('X-Accel-Buffering', 'no');
+  return streamSSE(c, async stream => {
+    const stop = new AbortController();
+    stream.onAbort(() => stop.abort());
+    let queue = Promise.resolve();
+    await runAgent(body!, openRouter(stop.signal), e => { queue = queue.then(() => stream.writeSSE({ data: JSON.stringify(e) })); });
+    await queue;
+  });
+});
+
+app.use('/*', serveStatic({ root: './dist' }));
+app.get('*', c => { try { return c.html(readFileSync('./dist/index.html', 'utf8')); } catch { return c.text('Run "npm run build" first.', 500); } });
+
+const port = Number(process.env.PORT) || 8787;
+serve({ fetch: app.fetch, port }, () => console.log(`Day 16 on http://localhost:${port} (${hasKey() ? `live, ${MODEL}` : 'recorded runs only, no key set'})`));

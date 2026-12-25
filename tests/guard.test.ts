@@ -1,0 +1,102 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { checkText, quoteIsIn, checkLetterKind } from '../shared/guard.ts';
+import { readFileSync } from 'node:fs';
+import { SAMPLES } from '../shared/samples.ts';
+import { emptyFacts, type AgentEvent, type Doc, type Facts } from '../shared/types.ts';
+
+const facts: Facts = {
+  ...emptyFacts(), bankType: 'commercial', documentsReceivedOn: '2026-12-07', dateOfDeath: '2026-11-21',
+  assets: [
+    { id: 'sb', kind: 'deposit', label: 'Savings', balance: 215400, nomination: 'nominee' },
+    { id: 'fd', kind: 'deposit', label: 'FD', balance: 624600, nomination: 'nominee' },
+    { id: 'lk', kind: 'locker', label: 'Locker', balance: 0, nomination: 'nominee' },
+  ],
+};
+const docs: Doc[] = [{ id: 'd1', title: 'Bank letter', kind: 'text', from: 'bank', text: 'Dated 14 December 2026.\nProcessing takes  25 working days.' }];
+const check = (t: string, today = '2026-12-23') => checkText(t, facts, docs, today);
+
+test('accepts amounts, dates, rules and rates the engine produced', () => {
+  assert.deepEqual(check('The bank owes ₹236 on ₹8,40,000 at 10.25% and ₹5,000 for the locker under paragraph 322. The limit was 22 December 2026, so it is 1 day late.'), []);
+});
+test('rejects an amount nobody calculated', () => { assert.match(check('Please pay ₹50,000.')[0]!, /₹50,000/); });
+test('reads lakh amounts', () => {
+  assert.deepEqual(check('Up to ₹15 lakh.'), []);
+  assert.equal(check('About ₹9.5 lakh.').length, 1);
+});
+test('rejects a rule number that is not in our rule book', () => {
+  assert.match(check('See paragraph 999.')[0]!, /999/);
+  assert.match(check('See paras 286 and 412.')[0]!, /412/);
+});
+test('rejects a date that appears nowhere in the case', () => { assert.match(check('By 3 January 2027.')[0]!, /3 January 2027/); });
+test('accepts dates and day counts quoted from a document', () => { assert.deepEqual(check('Your letter of 14 December 2026 says 25 working days.'), []); });
+test('rejects an invented day count and rate', () => {
+  assert.equal(check('It is 9 days late.').length, 1);
+  assert.equal(check('Interest at 18%.').length, 1);
+});
+test('rejects unfilled placeholders', () => { assert.equal(check('Dear [Manager name],').length, 1); });
+
+test('finds a quote despite spacing and case, and refuses one that is not there', () => {
+  assert.ok(quoteIsIn(docs[0]!, 'processing takes 25 WORKING days'));
+  assert.ok(!quoteIsIn(docs[0]!, 'processing takes 30 working days'));
+  assert.ok(!quoteIsIn(docs[0]!, ' '));
+});
+
+test('a complaint about delay is refused while the bank is still in time', () => {
+  assert.match(checkLetterKind('complaint', facts, '2026-12-22')!, /still in time/);
+  assert.equal(checkLetterKind('complaint', facts, '2026-12-23'), null);
+});
+test('an ombudsman complaint is refused before its window opens', () => {
+  assert.match(checkLetterKind('ombudsman', facts, '2026-12-30')!, /complain to the bank first/i);
+  const filed = { ...facts, complaintFiledOn: '2026-12-23' };
+  assert.match(checkLetterKind('ombudsman', filed, '2027-01-10')!, /23 January 2027/);
+  assert.equal(checkLetterKind('ombudsman', filed, '2027-01-23'), null);
+  assert.match(checkLetterKind('ombudsman', filed, '2027-04-23')!, /closed/);
+  assert.equal(checkLetterKind('ombudsman', { ...filed, depositsPaidOn: '2026-12-29' }, '2026-12-30'), null);
+});
+test('a shortfall letter needs a payment that left money out', () => {
+  assert.ok(checkLetterKind('shortfall', facts, '2026-12-23'));
+  assert.equal(checkLetterKind('shortfall', { ...facts, depositsPaidOn: '2026-12-29', amountPaid: 840000, lockerDateOfferedOn: '2026-12-29' }, '2026-12-29'), null);
+});
+test('says which date is missing when the bank has paid but the locker is still open', () => {
+  assert.match(checkLetterKind('shortfall', { ...facts, depositsPaidOn: '2026-12-29', amountPaid: 840000 }, '2026-12-29')!, /lockerDateOfferedOn/);
+});
+
+for (const bad of [
+  '99,999 rupees', 'Rupees 99,999', 'a sum of 99,999', 'Rs. 99,999/-', '99999/-', 'INR 99999', 'ninety-nine thousand rupees', 'rupees one lakh and five thousand',
+  '9.5 lakh', '₹8 lakh 50 thousand', '99,999 रुपये',
+]) test(`rejects a wrong amount written as “${bad}”`, () => { assert.equal(check(`The bank owes ${bad} today.`).length, 1); });
+
+for (const bad of ['31/12/2026', '31-12-2026', '31.12.26', '2026-12-31', 'December 31, 2026', '31 Dec 2026', '31st December', 'December 31', '31st of December 2026'])
+  test(`rejects a wrong date written as “${bad}”`, () => { assert.equal(check(`Please pay by ${bad}.`).length, 1); });
+
+for (const bad of ['It is forty days late.', 'It is a 40-day delay.', 'It is forty-two days late.', 'Pay eighteen percent interest.', 'Pay eighteen per cent interest.'])
+  test(`rejects a wrong count or rate: “${bad}”`, () => { assert.equal(check(bad).length, 1); });
+
+for (const good of [
+  'The bank owes 5,236 rupees.', 'Rupees 5,236 is due.', 'Rs. 5,236/- is due.', 'It holds eight lakh forty thousand rupees.', 'It holds ₹8.4 lakh.', 'It holds ₹8 lakh 40 thousand.',
+  'The limit was 22/12/2026.', 'The limit was December 22, 2026.', 'The limit was 22 December.', 'The limit was 22 Dec 2026.', 'Your letter of 14-12-2026.',
+  'It is one day late after the fifteen-day limit.', 'You must settle within fifteen calendar days.', 'Interest is ten point two five, or 10.25 per cent.',
+  'Account 3021 4408 117, FD TD 77120934, locker 114, Ref DC/MYL/2026/0419.', 'See paragraphs 286,287 and 319.', 'One of the two papers may go to the branch.', 'The 2 may go together.',
+  'Interest of ₹236 is due on ₹8,40,000.', 'I claim ₹8,40,000 and ₹5,236 for the delay.', 'Pay ₹8,40,000 with interest.', 'The bank paid ₹8,40,000, interest was left out.',
+]) test(`accepts “${good}”`, () => { assert.deepEqual(check(good), []); });
+
+for (const bad of ['The bank owes ₹6,24,600 for the delay.', 'Pay ₹8,40,000 as compensation.', 'Interest of ₹2,15,400 is due.', 'The compensation is 8,40,000 rupees.'])
+  test(`rejects a real balance passed off as money owed for delay: “${bad}”`, () => { assert.match(check(bad)[0]!, /owed for the delay/); });
+
+test('still passes every letter and message in the recorded runs', () => {
+  let seen = 0;
+  for (const s of SAMPLES) {
+    const rec = JSON.parse(readFileSync(new URL(`../public/recordings/${s.id}.json`, import.meta.url), 'utf8'));
+    s.scenes.forEach((scene, i) => {
+      const events = rec.scenes[scene.id].map((e: { event: AgentEvent }) => e.event) as AgentEvent[];
+      const state = events.flatMap(e => e.type === 'done' ? [e.state] : [])[0]!, letter = state.letters.at(-1)!;
+      const m = events.flatMap(e => e.type === 'message' ? [e.message] : [])[0]!;
+      for (const t of [[letter.subject, ...letter.paragraphs].join('\n'), [m.headline, m.body, m.nextStep].join('\n')]) {
+        assert.deepEqual(checkText(t, state.facts, s.scenes.slice(0, i + 1).flatMap(x => x.docs), scene.date), [], `${s.id}/${scene.id}`);
+        seen++;
+      }
+    });
+  }
+  assert.equal(seen, 12);
+});
