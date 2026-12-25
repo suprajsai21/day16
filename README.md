@@ -99,7 +99,7 @@ node --env-file=.env server/index.ts
 Open http://localhost:8787. To develop, run `npm run dev:server` and `npm run dev` in two terminals.
 
 ```sh
-npm test                # 143 tests: engine, guard, tools, agent loop, limits, translations
+npm test                # 148 tests: engine, guard, tools, agent loop, limits, translations
 docker build -t day16 . && docker run -p 8787:8787 -e OPENROUTER_API_KEY=... day16
 ```
 

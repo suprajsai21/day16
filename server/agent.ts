@@ -10,6 +10,17 @@ export type ChatMessage =
 export type AssistantMessage = Extract<ChatMessage, { role: 'assistant' }>;
 export type CallModel = (messages: ChatMessage[], tools: typeof TOOLS) => Promise<AssistantMessage>;
 
+/** The AI service refused or failed. The status is safe to show; the message can hold account details, so it only goes to the log. */
+export class ModelError extends Error {
+  status: number;
+  constructor(status: number, detail: string) { super(`Model call failed (${status}): ${detail}`); this.status = status; }
+}
+function explain(e: unknown): string {
+  const status = e instanceof ModelError ? e.status : null;
+  if (status === 402 || status === 403) return `Live runs are paused because the AI account refused the request (code ${status}). Your documents are still here. The sample cases can still play a recorded run.`;
+  return `The agent lost its connection to the AI model${status ? ` (code ${status})` : ''}. Your documents are still here. Try again.`;
+}
+
 const MAX_TURNS = 16;
 
 export const SYSTEM = `You are Day 16, an agent that helps a bereaved family in India claim a deceased person's money from a bank, and holds the bank to RBI's 15-day rule.
@@ -88,6 +99,6 @@ export async function runAgent(req: RunRequest, callModel: CallModel, emit: (e: 
     emit({ type: 'error', message: 'The agent could not finish this step. Your documents are still here. Try again.' });
   } catch (e) {
     console.error('[agent]', e instanceof Error ? e.message : e);
-    emit({ type: 'error', message: 'The agent lost its connection to the AI model. Your documents are still here. Try again.' });
+    emit({ type: 'error', message: explain(e) });
   }
 }
