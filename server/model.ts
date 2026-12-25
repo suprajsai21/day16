@@ -1,4 +1,4 @@
-import type { AssistantMessage, CallModel } from './agent.ts';
+import { ModelError, type AssistantMessage, type CallModel } from './agent.ts';
 
 export const MODEL = process.env.MODEL || 'anthropic/claude-haiku-5.5';
 export const hasKey = () => Boolean(process.env.OPENROUTER_API_KEY);
@@ -16,12 +16,13 @@ export function openRouter(signal?: AbortSignal): CallModel {
       const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
         method: 'POST', body, signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
         headers: { Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`, 'Content-Type': 'application/json' },
-      });
+      }).catch(e => { if (attempt < 2 && !signal?.aborted && !timeout.aborted) return null; throw e; });
+      if (!res) { await new Promise(r => setTimeout(r, 800 * 2 ** attempt)); continue; }
       const json = await res.json().catch(() => null) as { choices?: { message: AssistantMessage }[]; error?: { message: string }; usage?: { cost?: number } } | null;
       const message = json?.choices?.[0]?.message;
       if (res.ok && message) { usage.calls++; usage.cost += json?.usage?.cost ?? 0; return message; }
       if (attempt < 2 && (res.status === 429 || res.status >= 500 || res.ok)) { await new Promise(r => setTimeout(r, 800 * 2 ** attempt)); continue; }
-      throw new Error(`Model call failed (${res.status}): ${json?.error?.message ?? 'no reply'}`);
+      throw new ModelError(res.status, json?.error?.message ?? 'no reply');
     }
   };
 }
