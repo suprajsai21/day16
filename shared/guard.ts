@@ -13,8 +13,8 @@ const any = (words: string[]) => [...words].sort((x, y) => y.length - x.length).
 const DIGITS = '\\d+(?:,\\d+)*(?:\\.\\d+)?';
 const SCALE = `(?:${any(Object.keys(SCALES))})s?\\b`;
 const WORD = `\\b(?:(?:${any(TENS)})(?:[\\s-]+(?:${any(ONES.slice(1, 10))}))?|${any(ONES)}|an?(?=\\s+${SCALE}))\\b`;
-/** A number in digits, words or both: 8,40,000 or 8.4 lakh or eight lakh forty thousand. */
-const NUMBER = `(?:${DIGITS}|${WORD})(?:[\\s-]*${SCALE}(?:[\\s-]+(?:${DIGITS}|(?:and\\s+)?${WORD})(?=[\\s-]*${SCALE}|(?![\\d/])))?)*`;
+/** A number in digits, words or both: 8,40,000 or 8.4 lakh or eight lakh forty thousand. The repeat is capped so a hostile paper can't stall it. */
+const NUMBER = `(?:${DIGITS}|${WORD})(?:[\\s-]*${SCALE}(?:[\\s-]+(?:${DIGITS}|(?:and\\s+)?${WORD})(?=[\\s-]*${SCALE}|(?![\\d/])))?){0,6}`;
 
 function valueOf(text: string): number {
   let total = 0, current = 0;
@@ -43,7 +43,7 @@ function amountsIn(text: string) {
   });
 }
 
-const COUNT = new RegExp(`(?<![\\w.,])(${NUMBER})(?:[\\s-]+(?:calendar|working|business|late|full|more|extra))*[\\s-]*(?:days?\\b|दिन|நாள்|நாட்|రోజు|দিন)`, 'gi');
+const COUNT = new RegExp(`(?<![\\w.,])(${NUMBER})(?:[\\s-]+(?:calendar|working|business|late|full|more|extra)){0,3}[\\s-]*(?:days?\\b|दिन|நாள்|நாட்|రోజు|দিন)`, 'gi');
 const RATE = new RegExp(`(?<![\\w.,])(${NUMBER})\\s*(?:%|per\\s?cent\\b|प्रतिशत)`, 'gi');
 
 const MONTH = `(${MONTHS.map(m => m === 'may' ? m : `${m.slice(0, 3)}(?:${m === 'september' ? 't(?:ember)?' : m.slice(3)})?`).join('|')})\\b\\.?`;
