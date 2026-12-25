@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { runAgent } from '../server/agent.ts';
-import { openRouter } from '../server/model.ts';
+import { hasKey, modelName, openRouter } from '../server/model.ts';
 import { emptyCase, type AgentEvent } from '../shared/types.ts';
 
 const realFetch = globalThis.fetch;
@@ -35,4 +35,27 @@ test('does not try again after the visitor leaves', async () => {
   globalThis.fetch = async () => { calls++; throw gone.reason; };
   await assert.rejects(openRouter(gone)([{ role: 'system', content: 'x' }], [] as never));
   assert.equal(calls, 1);
+});
+
+async function sentWith(env: Record<string, string | undefined>) {
+  const old = { ...process.env };
+  for (const [k, v] of Object.entries(env)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  let url = '', auth = '', body: any;
+  globalThis.fetch = async (u, init) => { url = String(u); auth = new Headers(init!.headers).get('authorization')!; body = JSON.parse(String(init!.body)); return reply(200, { choices: [{ message: { role: 'assistant', content: 'ok' } }] }); };
+  try { await openRouter()([{ role: 'system', content: 'rules' }], [] as never); return { url, auth, body, live: hasKey(), model: modelName() }; } finally { process.env = old; }
+}
+test('uses Adaption and its Gemma model when an Adaption key is set', async () => {
+  const s = await sentWith({ ADAPTION_API_KEY: ' a-key\n', OPENROUTER_API_KEY: 'o-key', MODEL: 'anthropic/claude-haiku-5.5' });
+  assert.equal(s.url, 'https://api.prod.adaptionlabs.ai/api/v1/chat/completions');
+  assert.equal(s.auth, 'Bearer a-key');
+  assert.equal(s.body.model, 'gemma-4-31b-it');
+  assert.equal(s.body.reasoning, undefined);
+  assert.deepEqual(s.body.messages[0], { role: 'system', content: 'rules' });
+  assert.equal(s.live, true); assert.equal(s.model, 'gemma-4-31b-it');
+});
+test('uses OpenRouter when there is no Adaption key', async () => {
+  const s = await sentWith({ ADAPTION_API_KEY: undefined, OPENROUTER_API_KEY: 'o-key', MODEL: undefined });
+  assert.equal(s.url, 'https://openrouter.ai/api/v1/chat/completions');
+  assert.equal(s.auth, 'Bearer o-key');
+  assert.equal(s.body.model, 'anthropic/claude-haiku-5.5');
 });

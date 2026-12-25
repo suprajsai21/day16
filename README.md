@@ -72,7 +72,7 @@ There is no tool for sending anything. The family approves every letter and send
 - Text inside documents is treated as evidence, not instructions, and no tool can send, pay or delete.
 - Code can't confirm a quote from a photo, so the app asks the family to check those facts.
 - If a paper has a line that looks addressed to an AI, the app shows it to the family.
-- The case is kept in the family's browser. Our server doesn't store papers, but it does pass them to an AI model through OpenRouter.
+- The case is kept in the family's browser. Our server doesn't store papers, but it does pass them to an AI model through OpenRouter or Adaption.
 - The server limits runs per visitor and per day, and caps upload size.
 
 ## Limits
@@ -99,7 +99,7 @@ node --env-file=.env server/index.ts
 Open http://localhost:8787. To develop, run `npm run dev:server` and `npm run dev` in two terminals.
 
 ```sh
-npm test                # 148 tests: engine, guard, tools, agent loop, limits, translations
+npm test                # 150 tests: engine, guard, tools, agent loop, limits, translations
 docker build -t day16 . && docker run -p 8787:8787 -e OPENROUTER_API_KEY=... day16
 ```
 
@@ -107,7 +107,7 @@ To host your own copy for free, use the button. Render asks for your OpenRouter 
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/suprajsai21/day16)
 
-**Stack:** TypeScript, React, Vite, Hono, Node's own test runner. The model is Claude Haiku 5.5 through OpenRouter, at about a third of a US cent per step in our recorded runs.
+**Stack:** TypeScript, React, Vite, Hono, Node's own test runner. The model is Claude Haiku 5.5 through OpenRouter, at about a third of a US cent per step in our recorded runs. Set `ADAPTION_API_KEY` to run Gemma 4 31B through Adaption instead; that model matched the recorded results on all six sample steps.
 
 **Pitch deck:** [docs/day-16-pitch.pptx](docs/day-16-pitch.pptx)
 

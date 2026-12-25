@@ -1,7 +1,7 @@
 /** Runs the sample cases against the live model and saves what really happened, for the "recorded run" option. */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { runAgent } from '../server/agent.ts';
-import { MODEL, openRouter, usage } from '../server/model.ts';
+import { modelName, openRouter, usage } from '../server/model.ts';
 import { SAMPLES } from '../shared/samples.ts';
 import { emptyCase, type AgentEvent, type Doc } from '../shared/types.ts';
 
@@ -36,7 +36,7 @@ for (const sample of SAMPLES.filter(s => !only || s.id === only)) {
     }
     if (done) continue;
     scenes[scene.id] = structuredClone(events);
-    writeFileSync(file, JSON.stringify({ sample: sample.id, model: MODEL, recordedOn: new Date().toISOString().slice(0, 10), language: 'English', scenes }));
+    writeFileSync(file, JSON.stringify({ sample: sample.id, model: modelName(), recordedOn: new Date().toISOString().slice(0, 10), language: 'English', scenes }));
   }
 }
-console.log(`\n${MODEL}: ${usage.calls} calls, $${usage.cost.toFixed(4)}`);
+console.log(`\n${modelName()}: ${usage.calls} calls, $${usage.cost.toFixed(4)}`);
