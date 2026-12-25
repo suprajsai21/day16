@@ -25,7 +25,7 @@ app.post('/api/run', bodyLimit({ maxSize: 8 * 1024 * 1024, onError: c => c.json(
   const body = await c.req.json<RunRequest>().catch(() => null);
   const bad = checkRequest(body);
   if (bad) return c.json({ error: bad }, 400);
-  const ip = clientIp(c.req.header('x-real-ip'), getConnInfo(c).remote.address, process.env.TRUST_PROXY === '1');
+  const ip = clientIp(name => c.req.header(name), getConnInfo(c).remote.address, process.env.CLIENT_IP_HEADER);
   const over = limit(ip);
   if (over) return c.json({ error: over }, 429);
 

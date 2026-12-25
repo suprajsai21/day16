@@ -66,7 +66,9 @@ test('refuses a saved case that is oversized or the wrong shape', () => {
   assert.ok(checkRequest(withState(s => { s.letters = [{ id: 'l', kind: big, date: '2026-12-26', subject: 'x', paragraphs: [], paras: [], status: 'sent' }]; })));
 });
 test('trusts the proxy’s address header only when told to', () => {
-  assert.equal(clientIp('1.1.1.1', '9.9.9.9', false), '9.9.9.9');
-  assert.equal(clientIp('1.1.1.1', '9.9.9.9', true), '1.1.1.1');
-  assert.equal(clientIp(undefined, '9.9.9.9', true), '9.9.9.9');
+  const get = (name: string) => ({ 'x-real-ip': '1.1.1.1', 'cf-connecting-ip': '2.2.2.2' })[name];
+  assert.equal(clientIp(get, '9.9.9.9', undefined), '9.9.9.9');
+  assert.equal(clientIp(get, '9.9.9.9', ''), '9.9.9.9');
+  assert.equal(clientIp(get, '9.9.9.9', 'cf-connecting-ip'), '2.2.2.2');
+  assert.equal(clientIp(get, '9.9.9.9', 'true-client-ip'), '9.9.9.9');
 });

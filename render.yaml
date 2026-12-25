@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: day16
+    runtime: docker
+    plan: free
+    region: singapore
+    autoDeployTrigger: commit
+    healthCheckPath: /api/health
+    envVars:
+      - key: OPENROUTER_API_KEY
+        sync: false # Render asks for this. Never put the key in this file
+      - key: CLIENT_IP_HEADER
+        value: cf-connecting-ip
+      - key: RUNS_PER_HOUR_PER_IP
+        value: 20
+      - key: RUNS_PER_DAY
+        value: 150
