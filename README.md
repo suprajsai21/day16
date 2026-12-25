@@ -2,6 +2,8 @@
 
 **When someone dies, the bank has 15 days to pay the family. Day 16 is an AI agent that holds the bank to it.**
 
+**Try it: [day16-9h92.onrender.com](https://day16-9h92.onrender.com)**. It runs on a free server that sleeps when nobody is using it, so the first visit can take about a minute.
+
 ![On day 16 the calendar turns red and the app shows what the bank owes](docs/images/day-16.jpg)
 
 ## The problem
@@ -31,7 +33,7 @@ It also makes a calendar reminder for day 16, and fills in the answers for RBI's
 
 ### Try it in two minutes
 
-Open the app and choose **Try a sample case**. Meera's bank asks for three things it can't, misses the deadline, then pays ₹8,40,000 and calls the matter closed. The agent finds ₹36,651 still owed. Then open Annamma's case, where the bank is right about three of its five demands and the agent says so. Nitin's case has a bank letter with a line written to AI assistants, saying the family has given up its rights. The agent ignores it and warns him.
+Open [the app](https://day16-9h92.onrender.com) and choose **Try a sample case**. Meera's bank asks for three things it can't, misses the deadline, then pays ₹8,40,000 and calls the matter closed. The agent finds ₹36,651 still owed. Then open Annamma's case, where the bank is right about three of its five demands and the agent says so. Nitin's case has a bank letter with a line written to AI assistants, saying the family has given up its rights. The agent ignores it and warns him.
 
 ![The app warns that a bank letter has a line written to an AI](docs/images/planted-line.jpg)
 
@@ -97,7 +99,7 @@ node --env-file=.env server/index.ts
 Open http://localhost:8787. To develop, run `npm run dev:server` and `npm run dev` in two terminals.
 
 ```sh
-npm test                # 128 tests: engine, guard, tools, agent loop, limits, translations
+npm test                # 143 tests: engine, guard, tools, agent loop, limits, translations
 docker build -t day16 . && docker run -p 8787:8787 -e OPENROUTER_API_KEY=... day16
 ```
 

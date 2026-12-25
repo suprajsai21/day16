@@ -18,7 +18,7 @@ Record at 1280 × 800 with the browser zoom at 100%. Use the live app if you hav
 | 2:32 | The Hindi run on a phone. | "It reads photos and explains itself in five languages, on a phone." |
 | 2:41 | Landing page, day 16. | "The rule already exists. Day 16 makes sure someone is counting." |
 
-Before you record: close other tabs, turn off notifications, and do one full practice run. Keep the final file under 3:00.
+Before you record: open https://day16-9h92.onrender.com a minute early, because the free server sleeps. Then close other tabs, turn off notifications, and do one full practice run. Keep the final file under 3:00.
 
 ## Questions judges may ask
 
