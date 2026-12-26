@@ -27,7 +27,7 @@ test('a demand answered in an earlier turn is not asked for again', async () => 
   assert.deepEqual(out.flatMap(e => e.type === 'step' ? [e.step.status] : []), ['ok']);
 });
 test('a model that gets stuck on one call is heard once', async () => {
-  const thin = (i: number) => call('draft_letter', { why: 'w', kind: 'claim', subject: 'Claim', paragraphs: ['Only one.'] }, `c${i}`), again = (i: number) => call('check_clock', { why: 'w' }, `k${i}`);
+  const thin = (i: number) => call('draft_letter', { why: 'w', kind: 'complaint', subject: 'Delay', paragraphs: ['Only one.'] }, `c${i}`), again = (i: number) => call('check_clock', { why: 'w' }, `k${i}`);
   const { asked, model } = replies([again(0), ...Array.from({ length: 39 }, (_, i) => thin(i)), again(1)], [bye]);
   const out = await collect(model);
   assert.deepEqual(out.flatMap(e => e.type === 'step' ? [e.step.tool] : []), ['check_clock', 'draft_letter']);
@@ -75,4 +75,38 @@ test('a model failure becomes a plain error event', async () => {
   const last = out.at(-1)!;
   assert.equal(last.type, 'error');
   assert.ok(!JSON.stringify(last).includes('sk-123'));
+});
+
+const letter = (id: string, ...paragraphs: string[]) => call('draft_letter', { why: 'w', kind: 'claim', subject: 'My claim', paragraphs }, id);
+const good = (id: string) => letter(id, 'I am the nominee.', 'Please settle my claim.'), promise = call('tell_family', { headline: 'A letter is ready', body: 'I have drafted a letter.', nextStep: 'Please approve it.' }, 'p');
+const kinds = (out: AgentEvent[]) => out.filter(e => e.type !== 'thinking').map(e => e.type === 'step' ? `${e.step.tool} ${e.step.status}` : e.type);
+test('the family does not hear about a letter that was sent back', async () => {
+  for (const first of [[letter('a', 'Too short.'), promise], [promise, letter('a', 'Too short.')]]) {
+    const { asked, model } = replies(first, [good('b'), promise]);
+    assert.deepEqual(kinds(await collect(model)), ['draft_letter rejected', 'tell_family rejected', 'draft_letter ok', 'message', 'done']);
+    assert.match(String((asked[1]!.at(-1) as { content: string }).content), /no letter yet/);
+  }
+});
+test('a letter that is wrong for today may be left out, once the agent has read why', async () => {
+  const early = call('draft_letter', { why: 'w', kind: 'complaint', subject: 'Delay', paragraphs: ['You are late.', 'Please pay.'] }, 'a');
+  assert.deepEqual(kinds(await collect(replies([early, promise], [bye]).model)), ['draft_letter rejected', 'tell_family rejected', 'message', 'done']);
+});
+test('a question that was sent back holds the summary back once', async () => {
+  const odd = call('ask_family', { why: 'w', question: 'Was it on 1 January 2001?' }, 'q');
+  assert.deepEqual(kinds(await collect(replies([odd, promise], [bye]).model)), ['ask_family rejected', 'tell_family rejected', 'message', 'done']);
+});
+test('a letter that passed once can be promised, even if a second draft fails', async () => {
+  assert.deepEqual(kinds(await collect(replies([good('a')], [letter('b', 'Too short.')], [promise]).model)), ['draft_letter ok', 'draft_letter rejected', 'message', 'done']);
+});
+test('an agent that never fixes its letter ends with an error, not with a promise', async () => {
+  const out = await collect(async () => ({ role: 'assistant', content: null, tool_calls: [letter('a', 'Too short.'), promise] }));
+  assert.equal(out.at(-1)!.type, 'error');
+  assert.ok(!out.some(e => e.type === 'message'));
+});
+test('an empty reply is not sent back to the AI service, and the turns still alternate', async () => {
+  const { asked, model } = replies([], [bye]);
+  await collect(model);
+  assert.deepEqual(asked[1]!.map(m => m.role), ['system', 'user', 'assistant', 'user']);
+  assert.ok(asked[1]![2]!.content);
+  assert.match(String(asked[1]!.at(-1)!.content), /tell_family/);
 });

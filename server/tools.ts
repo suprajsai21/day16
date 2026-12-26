@@ -6,8 +6,11 @@ import { hasUnrelated, isWrittenIn, strayWords } from '../shared/languages.ts';
 import { FORMS, OMBUDSMAN, RULES } from '../shared/rules.ts';
 import { DEMANDS, DOCUMENTS, type Asset, type CaseState, type DemandKind, type Doc, type FamilyMessage, type LetterKind, type Question, type Source, type Step } from '../shared/types.ts';
 
-/** oldFindings: demands answered in earlier turns. asked: how often this run was asked to improve a text that holds no wrong fact. */
-export interface ToolContext { state: CaseState; docs: Doc[]; today: string; language: string; oldFindings?: string[]; asked?: Record<string, number> }
+/**
+ * oldFindings: demands answered in earlier turns. asked: how often this run was asked to improve a text that holds no wrong fact.
+ * drafts: “fix” was sent back and must be fixed. “seen” was sent back and may be left out, once the agent has read why. “passed” is with the family.
+ */
+export interface ToolContext { state: CaseState; docs: Doc[]; today: string; language: string; oldFindings?: string[]; asked?: Record<string, number>; drafts?: Partial<Record<'letter' | 'question', 'fix' | 'seen' | 'passed'>> }
 export interface ToolResult { step: Omit<Step, 'id'>; output: unknown; image?: string; question?: Question; message?: FamilyMessage }
 
 const TEXT_FIELDS = ['deceasedName', 'claimantName', 'claimantRelation', 'bankName', 'branch'] as const;
@@ -149,7 +152,7 @@ function paragraphsOf(v: unknown): string[] {
 let counter = 0;
 const newId = (p: string) => `${p}-${Date.now().toString(36)}-${(counter++).toString(36)}`;
 
-const HANDLERS: Record<string, (a: Record<string, unknown>, c: ToolContext) => { title: string; result: string; output: unknown; rejected?: boolean } & Partial<ToolResult>> = {
+const HANDLERS: Record<string, (a: Record<string, unknown>, c: ToolContext) => { title: string; result: string; output: unknown; rejected?: boolean; notNow?: boolean } & Partial<ToolResult>> = {
   read_document(a, c) {
     const doc = c.docs.find(d => d.id === a.docId);
     if (!doc) throw new Error(`There is no document ${String(a.docId)}.`);
@@ -231,7 +234,7 @@ const HANDLERS: Record<string, (a: Record<string, unknown>, c: ToolContext) => {
     const full = [subject, ...paragraphs].join('\n');
     const problems = [...(wrongTime ? [wrongTime] : []), ...(paragraphs.length < 2 || paragraphs.length > 7 ? [`Use 2 to 6 paragraphs. This letter has ${paragraphs.length}.`] : []), ...strayIn('English', full, c), ...checkText(full, c.state.facts, c.docs, c.today), ...(wrongTime ? [] : checkParas(kind, [subject, ...paragraphs], c.state.facts)),
       ...(wrongTime ? [] : improve(c, 'letter', checkComplete(kind, full, c.state.facts, c.state.findings.filter(f => !c.oldFindings?.includes(f.id)), c.today), list => `The letter leaves out ${list.join('; ')}.`))];
-    if (problems.length) return { title: `${title}, then sent it back`, result: problems.join(' '), output: { accepted: false, problems }, rejected: true };
+    if (problems.length) return { title: `${title}, then sent it back`, result: problems.join(' '), output: { accepted: false, problems }, rejected: true, notNow: wrongTime !== null };
     const letter = { id: newId('letter'), kind, date: c.today, subject, paragraphs, paras: [...new Set(parasIn(full))], status: 'waiting' as const };
     c.state.letters = [...c.state.letters.filter(l => !(l.kind === kind && l.status === 'waiting')), letter];
     return { title, result: 'Every amount, date and rule number matches. Waiting for your approval.', output: { accepted: true, status: 'Waiting for the family to approve.' } };
@@ -245,6 +248,8 @@ const HANDLERS: Record<string, (a: Record<string, unknown>, c: ToolContext) => {
   },
 
   tell_family(a, c) {
+    const open = (['letter', 'question'] as const).find(w => c.drafts?.[w] === 'fix' || c.drafts?.[w] === 'seen');
+    if (open) return { title: 'Held the summary back', result: `The ${open} was sent back, so the summary has to wait.`, output: { accepted: false, problems: [`The ${open} was sent back, so there is no ${open} yet. Fix what was listed and send it again. Then call tell_family, and only speak of what was accepted.`] }, rejected: true };
     const message = { headline: text(a.headline, 'headline'), body: text(a.body, 'body', 2_000), nextStep: text(a.nextStep, 'nextStep', 1_000), language: c.language };
     const problems = forFamily([message.headline, message.body, message.nextStep].join('\n'), c);
     if (problems.length) return { title: 'Rechecked the summary', result: problems.join(' '), output: { accepted: false, problems }, rejected: true };
@@ -252,16 +257,24 @@ const HANDLERS: Record<string, (a: Record<string, unknown>, c: ToolContext) => {
   },
 };
 
+/** Keeps track of a letter or question that was sent back, so the family is not told that it is ready. One that passed stays theirs. */
+function settle(name: string, c: ToolContext, accepted: boolean, notNow = false) {
+  const what = name === 'draft_letter' ? 'letter' : name === 'ask_family' ? 'question' : null;
+  if (what && c.drafts?.[what] !== 'passed') c.drafts = { ...c.drafts, [what]: accepted ? 'passed' : notNow || what === 'question' ? 'seen' : 'fix' };
+}
+
 export function runTool(name: string, args: unknown, c: ToolContext): ToolResult {
   const a = (args && typeof args === 'object' ? args : {}) as Record<string, unknown>;
   const reason = typeof a.why === 'string' && !hasUnrelated(a.why) ? a.why : '';
   try {
     const handler = Object.hasOwn(HANDLERS, name) ? HANDLERS[name] : undefined;
     if (!handler) throw new Error(`There is no tool called ${name}.`);
-    const { title, result, output, rejected, ...extra } = handler(a, c);
+    const { title, result, output, rejected, notNow, ...extra } = handler(a, c);
+    settle(name, c, !rejected, notNow);
     return { step: { tool: name, title, why: reason, result, status: rejected ? 'rejected' : 'ok' }, output, ...extra };
   } catch (e) {
     const message = (e as Error).message;
+    settle(name, c, false);
     return { step: { tool: name, title: name === 'read_document' ? `Tried to read ${titleOf(c, a.docId)}` : 'Tried a step that did not work', why: reason, result: message, status: 'rejected' }, output: { error: message } };
   }
 }

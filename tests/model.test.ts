@@ -151,7 +151,7 @@ test('waits for a busy AI service for up to a minute, then says it is busy', asy
 });
 test('one run waits a minute in all, not a minute for each answer', async () => {
   let calls = 0;
-  globalThis.fetch = async () => ++calls % 2 ? reply(429, {}, { 'Retry-After': '25' }) : ok();
+  globalThis.fetch = async () => ++calls % 2 ? reply(429, {}, { 'Retry-After': '18' }) : ok();
   const { total } = await skipWaits(async () => { const call = openRouter(); for (let i = 0; i < 4; i++) await call([{ role: 'system', content: 'x' }], [] as never).catch(() => null); });
   assert.ok(total >= 50 && total <= 60, String(total));
 });
@@ -193,4 +193,30 @@ test('does not hammer a busy service that names no real waiting time', async () 
   const { said } = await skipWaits(() => say().catch(e => `code ${e.status}`));
   assert.equal(said, 'code 429');
   assert.ok(calls >= 4 && calls <= 10, `${calls} calls`);
+});
+test('a busy service that names a long time is tried again sooner', async () => {
+  let calls = 0;
+  globalThis.fetch = async () => ++calls < 4 ? reply(429, {}, { 'Retry-After': '60' }) : ok();
+  const { said, total } = await skipWaits(() => say());
+  assert.equal(said, 'ok');
+  assert.ok(total > 5 && total < 15, String(total));
+});
+test('a reply from the backup goes back to the first account without fields it does not list', async () => {
+  const old = { ...process.env }, sent: { host: string; body: any }[] = [];
+  Object.assign(process.env, { ADAPTION_API_KEY: 'a-key', OPENROUTER_API_KEY: 'o-key' });
+  const tool_calls = [{ index: 0, id: 'c1', type: 'function', function: { name: 'check_clock', arguments: '{}' } }];
+  const fromBackup = { role: 'assistant', content: null, refusal: null, reasoning: 'Let me look.', reasoning_details: [{ type: 'reasoning.text', text: 'Let me look.' }], tool_calls };
+  globalThis.fetch = async (u, init) => {
+    const host = new URL(String(u)).hostname, body = JSON.parse(String(init!.body)); sent.push({ host, body });
+    const second = body.messages.length > 2;
+    if (host === 'openrouter.ai') return second ? reply(402, {}) : reply(200, { choices: [{ message: fromBackup }] });
+    return second ? ok() : reply(429, {}, { 'Retry-After': '9' });
+  };
+  try {
+    const call = openRouter(), messages: any[] = [{ role: 'system', content: 'x' }, { role: 'user', content: 'y' }];
+    messages.push(await call(messages, [] as never), { role: 'tool', tool_call_id: 'c1', content: '{}' });
+    assert.equal((await call(messages, [] as never)).content, 'ok');
+  } finally { process.env = old; }
+  assert.equal(sent.at(-1)!.host, 'api.prod.adaptionlabs.ai');
+  assert.deepEqual(sent.at(-1)!.body.messages[2], { role: 'assistant', content: null, reasoning: 'Let me look.', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'check_clock', arguments: '{}' } }] });
 });
