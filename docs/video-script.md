@@ -1,4 +1,6 @@
-# Demo video, 2 minutes 50 seconds
+# Demo video script
+
+The finished video is 2:15 long and shows the recorded run. The times below are from the first plan, so they run later than the video.
 
 Record the browser full screen at 1920 × 1080, zoom 100%. On the landing page, if you see **Motion is off. Turn it on**, click it first, or the page will stand still. Use the live app if you have credit, and the recorded run if not. If it's a recorded run, leave its label visible.
 
@@ -22,7 +24,7 @@ Before you record: open https://day16-9h92.onrender.com a minute early, because 
 
 ## Questions judges may ask
 
-- **Why is this an agent and not a chatbot?** It picks its tools, acts on what they return, fixes work that the checks send back, and carries one case over weeks.
+- **Why is this an agent and not a chatbot?** It picks its own tools and acts on what they return. When the checks send work back, it fixes it, and it can carry one case over several weeks.
 - **What if the AI makes something up?** Facts need a quote, and letters go through the guard. What's left is wording, and a person reads that.
 - **Who else does this?** Services such as Kustodian and Yellow help families prepare claims. Our focus is what happens after filing: refusing wrong demands, counting the days and claiming the compensation.
 - **How would it grow?** Co-operative banks next, then insurance and provident fund claims. Each needs its own rules, checked at the source.

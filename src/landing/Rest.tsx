@@ -25,7 +25,7 @@ export function Statement() {
 }
 
 const LIMITS: [string, string][] = [
-  ['Send anything', 'It drafts letters. You read them, change them and send them yourself.'],
+  ['Send anything', 'It only drafts letters. You read each one, change what you like and send it.'],
   ['Decide your rights or do the maths', 'Fixed code does that. A letter with an amount or date the code can’t trace is sent back.'],
   ['Note a fact without its source', 'Each one must quote a line in your papers. From a photo, it asks you to check.'],
   ['Keep your papers', 'Your case stays in this browser. Our server passes papers to the AI model and doesn’t store them.'],
@@ -44,7 +44,7 @@ export function Limits() {
 const QUESTIONS: [string, string][] = [
   ['Is this legal advice?', 'No. It shows what RBI’s rules say and gives the paragraph, so you can check it or take it to a lawyer.'],
   ['Which banks does it cover?', 'Commercial banks in India. Co-operative banks have their own version of these rules, and so do PPF and other government schemes. If yours is one of those, the agent says so.'],
-  ['What if the AI gets something wrong?', 'It doesn’t decide your rights, the dates or the money. Plain code does. Every fact needs a quote from your papers, and you read each letter before you send it.'],
+  ['What if the AI gets something wrong?', 'Your rights, the dates and the money are worked out by plain code, not by the AI. Every fact needs a quote from your papers, and you read each letter before you send it.'],
   ['What happens to my papers?', 'Your case is saved only in this browser. Our server passes your papers to an AI model to be read and doesn’t store them.'],
   ['What if the bank still says no?', 'You can complain to the RBI Ombudsman, free of charge, at cms.rbi.org.in or on 14448. The agent prepares that complaint and tells you the first day you can file it.'],
   ['Which AI does it use?', 'The live site runs Gemma 4 31B. The recorded runs were made with Claude Haiku 5.5. Both gave the same demands, dates and amounts on all six sample steps, because the rules are in code.'],

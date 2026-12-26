@@ -20,12 +20,12 @@ The rules sit in a long regulation that a grieving family is unlikely to read, a
 
 ## What it does
 
-1. **Reads the family's story and papers.** They can type in English, Hindi, Tamil, Telugu or Bengali, or in Hindi with English letters. Passbooks, certificates and bank letters go in as text or photos.
-2. **Prepares the claim**, and explains it in the family's language.
-3. **Checks each thing the bank asks for.** It says which demands the family can refuse, and which are fair.
-4. **Counts the 15 days**, starting on the day the bank has every document.
-5. **On day 16, works out what the bank owes** and drafts the complaint.
-6. **Checks the payment** when it comes, and asks for whatever was left out.
+1. Reads the family's story and papers. They can type in English, Hindi, Tamil, Telugu or Bengali, or in Hindi with English letters. Passbooks, certificates and bank letters go in as text or photos.
+2. Prepares the claim and explains it in the family's language.
+3. Checks each thing the bank asks for, and says which demands the family can refuse and which are fair.
+4. Counts the 15 days, starting on the day the bank has every document.
+5. On day 16, works out what the bank owes and drafts the complaint.
+6. Checks the payment when it comes, and asks for whatever was left out.
 
 ![On day 16 the count turns red and the app shows what the bank owes](docs/images/day-16.jpg)
 
@@ -61,7 +61,7 @@ flowchart LR
   H --> S[Family sends it]
 ```
 
-The language model decides what to do next and writes the words. It does not decide rights, dates or money, because a wrong rupee figure in a letter to a bank would hurt the family.
+The language model decides what to do next and writes the words. Rights, dates and money are left to plain code, because a wrong rupee figure in a letter to a bank would hurt the family.
 
 | Part | Job | File |
 |---|---|---|

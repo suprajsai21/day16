@@ -83,7 +83,7 @@ export function Hero({ onTry, onLanguage }: { onTry: () => void; onLanguage: (l:
           })}
         </h1>
         <div className="hero-foot" ref={foot}>
-          <p>{t('Day 16 is an agent that reads your papers and prepares the claim. It tells you which of the bank’s demands you can refuse. If the bank is late, it works out what the bank owes you.')}</p>
+          <p>{t('Day 16 is an agent that reads your papers, prepares the claim and tells you which of the bank’s demands you can refuse. If the bank is late, it works out what the bank owes you.')}</p>
           <div className="hero-ways"><button className="pill" onClick={onTry}>{t('Try a sample case')}<Arrow /></button><Film /></div>
           {moves ? <span className="label">({t('Scroll for three cases')})</span> : <button className="label" onClick={() => setMotion(true)}>({t('Motion is off. Turn it on')})</button>}
         </div>

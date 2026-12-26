@@ -52,7 +52,7 @@ export function Cases({ live, onSample }: { live: boolean | null; onSample: (s: 
       <div className="cases-stage">
         <div className="row-label"><span>({t('Sample cases')})</span><span ref={count} aria-hidden="true">0{n}</span><a href="#start" onFocus={bring(0)}>{t('Start your case')}<Arrow /></a></div>
         <h2 className="big ghost" id="cases-title"><span ref={solid}>{title}</span><span className="outline" aria-hidden="true">{title}</span></h2>
-        <p className="cases-note" ref={note}>{t('The families and banks are invented. The agent is real.')}</p>
+        <p className="cases-note" ref={note}>{t('The families and banks are invented, but the agent is real.')}</p>
         <ol className="cards">
           {SAMPLES.map((s, i) => {
             const f = FOUND[s.id]!;

@@ -89,9 +89,9 @@ function Ending({ session, onOther, onOwn, live }: { session: Session; onOther: 
   const c = clock(session.state.facts, session.today), { t, day } = useT();
   return (
     <section className="ending inv">
-      <h2>{c.stillOwed > 0 ? t('The bank left out {a}. Now it has to answer for it.', { a: rupees(c.stillOwed) }) : t('The bank now has a clear answer.')}</h2>
+      <h2>{c.stillOwed > 0 ? t('The bank left out {a}, and now it has to answer for it.', { a: rupees(c.stillOwed) }) : t('The bank now has a clear answer.')}</h2>
       {c.ombudsman
-        ? <p><Linked text={t('If the bank refuses, the family can go to the RBI Ombudsman, free of charge, at {link}. That door closes on {date}, or 90 days after the bank’s last reply if that is later.', { date: day(c.ombudsman.closesOn) })}><a href={OMBUDSMAN.portal} target="_blank" rel="noreferrer">cms.rbi.org.in</a></Linked></p>
+        ? <p><Linked text={t('If the bank refuses, the family can go to the RBI Ombudsman, free of charge, at {link}. The last day to complain is {date}, or 90 days after the bank’s last reply if that is later.', { date: day(c.ombudsman.closesOn) })}><a href={OMBUDSMAN.portal} target="_blank" rel="noreferrer">cms.rbi.org.in</a></Linked></p>
         : <p>{t('Once the bank has every paper, the 15 days begin and Day 16 starts counting.')}</p>}
       <div className="actions"><button className="primary" onClick={onOther}>{t('See another family’s case')}</button><button onClick={onOwn} disabled={!live}>{t('Start your own case')}</button></div>
     </section>
