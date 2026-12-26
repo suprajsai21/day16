@@ -17,7 +17,7 @@ export class ModelError extends Error {
 }
 function explain(e: unknown): string {
   const status = e instanceof ModelError ? e.status : null;
-  if (status === 402 || status === 403) return `Live runs are paused because the AI account refused the request (code ${status}). Your documents are still here. The sample cases can still play a recorded run.`;
+  if (status === 401 || status === 402 || status === 403) return `Live runs are paused because the AI account refused the request (code ${status}). Your documents are still here. The sample cases can still play a recorded run.`;
   return `The agent lost its connection to the AI model${status ? ` (code ${status})` : ''}. Your documents are still here. Try again.`;
 }
 
