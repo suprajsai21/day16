@@ -110,3 +110,15 @@ test('an empty reply is not sent back to the AI service, and the turns still alt
   assert.ok(asked[1]![2]!.content);
   assert.match(String(asked[1]!.at(-1)!.content), /tell_family/);
 });
+test('an agent that asks the family for what its letter lacks may finish without the letter', async () => {
+  // From a live run in Tamil on 26 December 2026: the summary was held back ten times and the run failed.
+  const blank = letter('a', 'I hold account [number].', 'Please settle my claim.'), question = call('ask_family', { why: 'w', question: 'What is the account number?' }, 'q');
+  const wait = call('tell_family', { headline: 'One question', body: 'I need the account number for the letter.', nextStep: 'Please answer the question.' }, 't');
+  assert.deepEqual(kinds(await collect(replies([blank], [question], [wait]).model)), ['draft_letter rejected', 'ask_family ok', 'question', 'message', 'done']);
+  assert.deepEqual(kinds(await collect(replies([blank], [question, wait], [wait]).model)), ['draft_letter rejected', 'ask_family ok', 'question', 'tell_family rejected', 'message', 'done']);
+});
+test('a held summary repeats what is wrong with the letter', async () => {
+  const { asked, model } = replies([letter('a', 'I hold account [number].', 'Please settle my claim.')], [promise], [good('b')], [promise]);
+  await collect(model);
+  assert.match(String(asked[2]!.at(-1)!.content), /placeholder.*without its number/);
+});
