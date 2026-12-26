@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkText, quoteIsIn, checkLetterKind } from '../shared/guard.ts';
+import { checkText, quoteIsIn, checkLetterKind, checkParas, onlyAmountLine } from '../shared/guard.ts';
 import { readFileSync } from 'node:fs';
 import { SAMPLES } from '../shared/samples.ts';
-import { emptyFacts, type AgentEvent, type Doc, type Facts } from '../shared/types.ts';
+import { emptyFacts, type AgentEvent, type Doc, type Facts, type LetterKind } from '../shared/types.ts';
 
 const facts: Facts = {
   ...emptyFacts(), bankType: 'commercial', documentsReceivedOn: '2026-12-07', dateOfDeath: '2026-11-21',
@@ -27,6 +27,26 @@ test('reads lakh amounts', () => {
 test('rejects a rule number that is not in our rule book', () => {
   assert.match(check('See paragraph 999.')[0]!, /999/);
   assert.match(check('See paras 286 and 412.')[0]!, /412/);
+  assert.match(check('See paragraphs 286, 319, and 412.')[0]!, /412/);
+});
+
+const rules = (kind: LetterKind, ...parts: string[]) => checkParas(kind, parts, facts);
+test('a letter about a delay must name a rule about the delay', () => {
+  // Both are from live runs on 26 December 2026. Paragraph 286 is about succession certificates.
+  assert.match(rules('complaint', 'The bank has failed to settle the claims within 15 days as mandated by the RBI Directions, 2025. This is a violation of paragraph 286 of these directions.')[0]!, /319, 320, 321 and 322/);
+  assert.match(rules('shortfall', 'The payment was made 7 days after the deadline. As per paragraph 286 of the RBI Directions, 2025, this delay entitles me to compensation.')[0]!, /Paragraph 286 .*319, 320, 321 and 322/);
+  assert.equal(rules('ombudsman', 'The bank is 1 day late and must pay.').length, 1);
+  assert.deepEqual(rules('complaint', 'The 15 days in paragraphs 319 and 320 are over.', 'Paragraph 286 says no succession certificate is needed.'), []);
+});
+test('sends back a real rule number used for the wrong point', () => {
+  assert.match(rules('reply', 'Under paragraph 286, you must settle this within 15 days.')[0]!, /Paragraph 286/);
+  assert.match(rules('reply', 'Under paragraph 319, no succession certificate is needed.')[0]!, /Paragraph 319/);
+  assert.deepEqual(rules('reply', 'Under paragraph 286, you must not ask for guarantors, and the 15 days still run.', 'For the locker, paragraph 306 says the same. Please confirm the day you had every paper, as paragraph 317 requires.'), []);
+});
+test('sends back a rule that is not for this case', () => {
+  assert.match(rules('reply', 'Under paragraph 290, you may ask for guarantors.')[0]!, /Paragraph 290/);
+  const deposits = { ...facts, assets: facts.assets.filter(a => a.kind === 'deposit') };
+  assert.match(checkParas('complaint', ['Under paragraphs 319 and 322, the delay costs ₹5,000 a day.'], deposits)[0]!, /Paragraph 322/);
 });
 test('rejects a date that appears nowhere in the case', () => { assert.match(check('By 3 January 2027.')[0]!, /3 January 2027/); });
 test('accepts dates and day counts quoted from a document', () => { assert.deepEqual(check('Your letter of 14 December 2026 says 25 working days.'), []); });
@@ -96,6 +116,7 @@ test('still passes every letter and message in the recorded runs', () => {
         assert.deepEqual(checkText(t, state.facts, s.scenes.slice(0, i + 1).flatMap(x => x.docs), scene.date), [], `${s.id}/${scene.id}`);
         seen++;
       }
+      assert.deepEqual(checkParas(letter.kind, [letter.subject, ...letter.paragraphs], state.facts), [], `${s.id}/${scene.id}`);
     });
   }
   assert.equal(seen, 12);
@@ -108,6 +129,11 @@ test('stays fast on a paper built to stall the number patterns', () => {
     checkText('Hello', facts, [doc, doc, doc], '2026-12-23');
     assert.ok(performance.now() - start < 250, `${unit} took ${Math.round(performance.now() - start)} ms`);
   }
+});
+test('stays fast on a paper built to stall the amount check', () => {
+  const start = performance.now();
+  onlyAmountLine({ ...docs[0]!, text: `para${' '.repeat(3_000)}x ${'1,00,000 '.repeat(400)}` }, 100_000);
+  assert.ok(performance.now() - start < 250, `took ${Math.round(performance.now() - start)} ms`);
 });
 test('still reads a number with every scale in it', () => {
   const long: Doc = { ...docs[0]!, text: 'one crore two lakh three thousand four hundred and five days' };

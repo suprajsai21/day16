@@ -1,6 +1,6 @@
 import { addDays, daysBetween } from './dates.ts';
 import { BANK_RATES, DAYS_ALLOWED, LOCKER_PER_DAY, THRESHOLD } from './rules.ts';
-import type { Asset, AssetRoute, Clock, DemandKind, DemandVerdict, DocumentKind, Facts, RouteName, Verdict } from './types.ts';
+import { DEMANDS, type Asset, type AssetRoute, type Clock, type DemandKind, type DemandVerdict, type DocumentKind, type Facts, type RouteName, type Verdict } from './types.ts';
 
 const BASE: DocumentKind[] = ['claim_form', 'death_certificate', 'claimant_id'];
 const named = (a: Asset) => a.nomination === 'nominee' || a.nomination === 'survivorship';
@@ -85,6 +85,15 @@ export function checkDemand(facts: Facts, demand: DemandKind): DemandVerdict[] {
     const [verdict, para, why] = judge(r, kinds.get(r.assetId) === 'locker', demand);
     return { assetId: r.assetId, verdict, para, why };
   });
+}
+
+/** The paragraphs that apply in a case: for the 15 days and the money once they are over, and for everything else. */
+export function caseParas(facts: Facts): { delay: string[]; other: string[] } {
+  const kinds = facts.bankType === 'cooperative' ? [] : facts.assets.map(a => a.kind);
+  const delay = [...(kinds.includes('deposit') ? ['319', '321'] : []), ...(kinds.includes('locker') ? ['320', '322'] : [])].sort();
+  const asked = (Object.keys(DEMANDS) as DemandKind[]).flatMap(d => checkDemand(facts, d).flatMap(v => v.para ?? []));
+  const other = new Set([...routeAssets(facts).flatMap(r => r.paras), ...asked].filter(p => !delay.includes(p)));
+  return { delay, other: [...other].sort() };
 }
 
 export function bankRateOn(date: string, own: number | null): number | null {

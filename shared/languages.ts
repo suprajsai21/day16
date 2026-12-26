@@ -76,6 +76,22 @@ export function isWrittenIn(language: string, text: string): boolean {
   return !script || (text.match(script)?.length ?? 0) * 2 >= (text.match(/[\p{L}\p{M}]/gu)?.length ?? 0);
 }
 
+const SCRIPT: Record<string, string> = { English: 'Latin', Hindi: 'Devanagari', Tamil: 'Tamil', Telugu: 'Telugu', Bengali: 'Bengali' };
+const notIn = (scripts: string[]) => new RegExp(`(?![${['Common', 'Inherited', 'Latin', ...scripts].map(s => `\\p{Script=${s}}`).join('')}])\\p{L}`, 'u');
+const UNRELATED = notIn(Object.values(SCRIPT)), OTHER = Object.fromEntries(Object.entries(SCRIPT).map(([language, script]) => [language, notIn([script])]));
+const wordsIn = (text: string): string[] => text.match(/[\p{L}\p{M}]+/gu) ?? [];
+
+/** Whether a text holds letters that none of the five languages use. A model slips into Chinese or Japanese now and then. */
+export const hasUnrelated = (text: string) => UNRELATED.test(text);
+/** Words that do not belong in this language: another script, or an English word in a Hindi sentence. Names such as SBI, web addresses, “paragraph 286” and what stands in quotes or brackets may stay. */
+export function strayWords(language: string, text: string): string[] {
+  const other = OTHER[language];
+  if (!other) return [];
+  const loose = text.replace(/\([^()]*\)|“[^“”]*”|"[^"]*"/g, ' ').split(/\s+/).filter(token => !/[a-z\d][.@/][a-z\d]/i.test(token)).join(' ');
+  const english = (w: string) => language !== 'English' && /[a-z]{4}/.test(w) && !/[A-Z]|^para(?:graph)?s?$/.test(w);
+  return [...new Set([...wordsIn(text).filter(w => UNRELATED.test(w)), ...wordsIn(loose).filter(w => other.test(w) || english(w))])];
+}
+
 /** True when one part of the sentence names the papers and says the bank has them, with nothing in it that takes that back. */
 export function saysReceivedIn(quote: string): boolean {
   const q = even(quote).toLowerCase();
@@ -83,6 +99,7 @@ export function saysReceivedIn(quote: string): boolean {
 }
 /** The same for a question the agent asked about the papers and a short answer to it, such as a date alone. */
 export function answersReceived(question: string, answer: string): boolean {
+  if (question.length > 1_000 || answer.length > 300) return false;
   const q = even(question).toLowerCase(), a = even(answer).toLowerCase();
   return a.split(/\s+/).length <= 12 && LANGUAGES.some(l => l.papers.test(q) && l.asked.test(q)) && !LANGUAGES.some(l => l.no.test(a));
 }
