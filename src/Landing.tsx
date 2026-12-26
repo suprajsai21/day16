@@ -4,6 +4,7 @@ import { clock } from '../shared/engine.ts';
 import { SOURCE } from '../shared/rules.ts';
 import { SAMPLES, type Sample } from '../shared/samples.ts';
 import { emptyFacts, type Facts } from '../shared/types.ts';
+import { AtWork } from './AtWork.tsx';
 import { Pad } from './Pad.tsx';
 import { useT } from './i18n.ts';
 
@@ -70,6 +71,8 @@ export function Landing({ live, onSample, onOwn }: { live: boolean | null; onSam
           </div>
         </div>
       </section>
+
+      <AtWork onOpen={() => onSample(SAMPLES[0]!, best)} />
 
       <section className="cases wrap" aria-labelledby="cases-title" ref={cases}>
         <h2 id="cases-title">Three families, three different answers</h2>
