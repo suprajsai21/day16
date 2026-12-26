@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkText, quoteIsIn, checkLetterKind, checkParas, onlyAmountLine } from '../shared/guard.ts';
+import { checkComplete, checkLetterKind, checkParas, checkText, onlyAmountLine, quoteIsIn } from '../shared/guard.ts';
 import { readFileSync } from 'node:fs';
 import { SAMPLES } from '../shared/samples.ts';
 import { emptyFacts, type AgentEvent, type Doc, type Facts, type LetterKind } from '../shared/types.ts';
@@ -138,4 +138,45 @@ test('stays fast on a paper built to stall the amount check', () => {
 test('still reads a number with every scale in it', () => {
   const long: Doc = { ...docs[0]!, text: 'one crore two lakh three thousand four hundred and five days' };
   assert.deepEqual(checkText('It took 10203405 days.', facts, [long], '2026-12-23'), []);
+});
+
+// The letters of the recorded runs hold all a bank needs. Thinner ones, as a smaller model wrote them on the live site, go back.
+const recorded = (name: string, scene: string) => {
+  const { event } = JSON.parse(readFileSync(new URL(`../public/recordings/${name}.json`, import.meta.url), 'utf8')).scenes[scene].at(-1);
+  const letter = event.state.letters.at(-1);
+  return { facts: event.state.facts, findings: event.state.findings, kind: letter.kind, date: letter.date, text: [letter.subject, ...letter.paragraphs].join('\n') };
+};
+const NOT_YET = ['claim', 'late', 'paid'];
+for (const [name, scene] of [['meera', 'claim'], ['meera', 'demand'], ['meera', 'late'], ['meera', 'paid'], ['annamma', 'mixed'], ['nitin', 'planted']] as const) test(`the recorded letter for ${name}, ${scene}, leaves nothing out`, () => {
+  const r = recorded(name, scene);
+  assert.deepEqual(checkComplete(r.kind, r.text, r.facts, NOT_YET.includes(scene) ? [] : r.findings, r.date), []);
+});
+const missing = (name: string, scene: string, text: string) => { const r = recorded(name, scene); return checkComplete(r.kind, text, r.facts, NOT_YET.includes(scene) ? [] : r.findings, r.date).join('; '); };
+test('a thin complaint is missing the days, the accounts and the money', () => {
+  const gone = missing('meera', 'late', 'I submitted all required documents on 7 December 2026. The bank has failed to settle within 15 days under paragraph 319. I claim ₹5,236 for this delay.');
+  for (const part of [/22 December 2026/, /3021 4408 117/, /TD 77120934/, /₹8,40,000/]) assert.match(gone, part);
+  assert.doesNotMatch(gone, /7 December 2026|₹5,236/);
+});
+test('a complaint may give each balance instead of the sum, and each part of what is owed', () => {
+  const r = recorded('meera', 'late'), full = 'Savings account 3021-4408-117 holds ₹2,15,400 and fixed deposit 77120934 holds ₹6,24,600. Locker 114 is waiting too. The bank had every document on 7 December 2026, so 22 December was the last day. It owes ₹236 in interest and ₹5,000 for the locker.';
+  assert.deepEqual(checkComplete('complaint', full, r.facts, [], r.date), []);
+  assert.match(checkComplete('complaint', full.replace('₹236 in interest and ', ''), r.facts, [], r.date).join(), /₹5,236/);
+});
+test('a reply has to refuse each demand the bank may not make', () => {
+  const gone = missing('meera', 'demand', 'I hold savings account 3021 4408 117. You had every document on 7 December 2026, so the last day is 22 December 2026. Paragraph 286 rules out a succession certificate.');
+  assert.match(gone, /indemnity/); assert.match(gone, /guarantors/); assert.doesNotMatch(gone, /succession|more than 15 days|TD 77120934/);
+});
+test('a case without numbers or dates asks a claim letter for nothing', () => assert.deepEqual(checkComplete('claim', 'Please settle my claim.', { ...emptyFacts(), assets: [{ id: 'a', kind: 'deposit', label: 'Savings account', balance: 5, nomination: 'nominee' }] }, [], '2026-12-26'), []));
+const held = (number: string, nomineeName?: string) => ({ id: number, kind: 'deposit' as const, label: 'Savings account', balance: 5000, nomination: 'nominee' as const, number, ...(nomineeName ? { nomineeName } : {}) });
+test('a number the bank itself masks is not an unfilled blank', () => {
+  const masked = { ...emptyFacts(), assets: [held('XXXX XXXX 1234')] };
+  assert.deepEqual(checkText('I hold savings account XXXX XXXX 1234.', masked, [], '2026-12-26'), []);
+  assert.match(checkText('I hold savings account XXXX XXXX 1234 at XXXX branch.', masked, [], '2026-12-26').join(), /unfilled/);
+  assert.match(checkText('I hold savings account XXXX.', { ...masked, assets: [] }, [], '2026-12-26').join(), /unfilled/);
+  assert.deepEqual(checkComplete('claim', 'I hold the savings account ending 1234.', masked, [], '2026-12-26'), []);
+});
+test('an account with another person as nominee is not asked for', () => {
+  const two = (other: string) => ({ ...emptyFacts(), claimantName: 'Meera Raghavan', assets: [held('111222', 'Smt. Meera R.'), held('333444', other)] });
+  assert.deepEqual(checkComplete('claim', 'I hold account 111222.', two('Karthik Iyer'), [], '2026-12-26'), []);
+  assert.match(checkComplete('claim', 'I hold account 111222.', two('MEERA RAGHAVAN'), [], '2026-12-26').join(), /333444/);
 });

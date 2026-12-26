@@ -7,7 +7,7 @@ import { compress } from 'hono/compress';
 import { bodyLimit } from 'hono/body-limit';
 import { secureHeaders } from 'hono/secure-headers';
 import { streamSSE } from 'hono/streaming';
-import type { RunRequest } from '../shared/types.ts';
+import type { AgentEvent, RunRequest } from '../shared/types.ts';
 import { runAgent } from './agent.ts';
 import { checkRequest, clientIp, makeLimiter } from './limits.ts';
 import { hasKey, modelName, openRouter } from './model.ts';
@@ -34,7 +34,8 @@ app.post('/api/run', bodyLimit({ maxSize: 8 * 1024 * 1024, onError: c => c.json(
     const stop = new AbortController();
     stream.onAbort(() => stop.abort());
     let queue = Promise.resolve();
-    await runAgent(body!, openRouter(stop.signal), e => { queue = queue.then(() => stream.writeSSE({ data: JSON.stringify(e) })); });
+    const send = (e: AgentEvent) => { queue = queue.then(() => stream.writeSSE({ data: JSON.stringify(e) })); };
+    await runAgent(body!, openRouter(stop.signal, () => send({ type: 'busy' })), send);
     await queue;
   });
 });

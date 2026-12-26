@@ -113,6 +113,8 @@ export const emptyCase = (): CaseState => ({ facts: emptyFacts(), findings: [], 
 
 export type AgentEvent =
   | { type: 'thinking' }
+  /** The AI service asked us to wait. */
+  | { type: 'busy' }
   | { type: 'step'; step: Step; state: CaseState }
   | { type: 'question'; question: Question }
   | { type: 'message'; message: FamilyMessage }

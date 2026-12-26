@@ -26,7 +26,7 @@ const SAME: [RegExp, string][] = [
   [words(START, 'पैराग्राफ|पैरा|अनुच्छेद|பாரா|பத்தி|పేరా|প্যারাগ্রাফ|প্যারা|অনুচ্ছেদ', `${END}(?=\\s*\\d)`), ' paragraph '],
   [words(START, 'पहले|முன்பு|முன்னர்|முன்|క్రితం|ముందు|আগে', END), ' ago '],
 ];
-const MONTH = '(January|February|March|April|May|June|July|August|September|October|November|December)';
+const MONTH = '(January|February|March|April|May|June|July|August|September|October|November|December)', MONTH_NAME = new RegExp(`^${MONTH}$`, 'i');
 
 export function plain(text: string): string {
   if (!INDIC.test(text)) return text;
@@ -83,12 +83,12 @@ const wordsIn = (text: string): string[] => text.match(/[\p{L}\p{M}]+/gu) ?? [];
 
 /** Whether a text holds letters that none of the five languages use. A model slips into Chinese or Japanese now and then. */
 export const hasUnrelated = (text: string) => UNRELATED.test(text);
-/** Words that do not belong in this language: another script, or an English word in a Hindi sentence. Names such as SBI, web addresses, “paragraph 286” and what stands in quotes or brackets may stay. */
+/** Words that do not belong in this language: another script, or an English word or month in a Hindi sentence. Names such as SBI, web addresses, “paragraph 286” and what stands in quotes or brackets may stay. */
 export function strayWords(language: string, text: string): string[] {
   const other = OTHER[language];
   if (!other) return [];
   const loose = text.replace(/\([^()]*\)|“[^“”]*”|"[^"]*"/g, ' ').split(/\s+/).filter(token => !/[a-z\d][.@/][a-z\d]/i.test(token)).join(' ');
-  const english = (w: string) => language !== 'English' && /[a-z]{4}/.test(w) && !/[A-Z]|^para(?:graph)?s?$/.test(w);
+  const english = (w: string) => language !== 'English' && (/[a-z]{4}/.test(w) && !/[A-Z]|^para(?:graph)?s?$/.test(w) || MONTH_NAME.test(w));
   return [...new Set([...wordsIn(text).filter(w => UNRELATED.test(w)), ...wordsIn(loose).filter(w => other.test(w) || english(w))])];
 }
 

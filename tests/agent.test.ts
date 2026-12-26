@@ -19,6 +19,26 @@ test('the family’s language is asked for in its own script', async () => {
   await runAgent({ ...req, language: 'Tamil' }, model, () => {});
   assert.match(String(asked[0]![1]!.content), /in Tamil, in its own script, with English only for names such as SBI/);
 });
+test('a demand answered in an earlier turn is not asked for again', async () => {
+  const before = emptyCase();
+  before.findings.push({ id: 'old', demand: 'succession_certificate', demandText: 'a succession certificate', docId: 'n', verdicts: [{ assetId: 'a', verdict: 'cannot_ask', para: '286', why: 'x' }] });
+  const { model } = replies([call('draft_letter', { why: 'w', kind: 'reply', subject: 'My claim', paragraphs: ['I am the nominee.', 'Please settle my claim.'] })], [bye]), out: AgentEvent[] = [];
+  await runAgent({ ...req, state: before }, model, e => out.push(e));
+  assert.deepEqual(out.flatMap(e => e.type === 'step' ? [e.step.status] : []), ['ok']);
+});
+test('a model that gets stuck on one call is heard once', async () => {
+  const thin = (i: number) => call('draft_letter', { why: 'w', kind: 'claim', subject: 'Claim', paragraphs: ['Only one.'] }, `c${i}`), again = (i: number) => call('check_clock', { why: 'w' }, `k${i}`);
+  const { asked, model } = replies([again(0), ...Array.from({ length: 39 }, (_, i) => thin(i)), again(1)], [bye]);
+  const out = await collect(model);
+  assert.deepEqual(out.flatMap(e => e.type === 'step' ? [e.step.tool] : []), ['check_clock', 'draft_letter']);
+  const [, , said, ...results] = asked[1]!;
+  assert.equal((said as { tool_calls: unknown[] }).tool_calls.length, 2, 'the repeats are left out of the conversation');
+  assert.deepEqual(results.map(r => (r as { tool_call_id: string }).tool_call_id), ['k0', 'c0']);
+});
+test('different calls of one tool in one reply all count', async () => {
+  const out = await collect(replies([call('read_document', { why: 'w', docId: 'n' }, 'a'), call('read_document', { why: 'w', docId: 'missing' }, 'b')], [bye]).model);
+  assert.equal(out.filter(e => e.type === 'step').length, 2);
+});
 test('malformed tool arguments are returned to the model and the run continues', async () => {
   const bad = { id: 'x', type: 'function', function: { name: 'read_document', arguments: '{oops' } };
   const out = await collect(script([bad], [bye]));

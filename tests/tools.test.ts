@@ -43,7 +43,7 @@ test('records a finding when the bank asks for something it may not', () => {
 });
 test('a letter with a wrong number is sent back and not saved', () => {
   const c = ready();
-  const letter = { why: 'w', kind: 'claim', subject: 'Claim', paragraphs: ['I claim ₹9,99,999.', 'Please settle it.'] };
+  const letter = { why: 'w', kind: 'claim', subject: 'Claim for account 30214', paragraphs: ['I claim ₹9,99,999.', 'Please settle it.'] };
   const r = runTool('draft_letter', letter, c);
   assert.equal(r.step.status, 'rejected');
   assert.equal(c.state.letters.length, 0);
@@ -52,7 +52,7 @@ test('a letter with a wrong number is sent back and not saved', () => {
 });
 test('a new draft of the same kind replaces the one still waiting', () => {
   const c = ready();
-  const l = { why: 'w', kind: 'claim', subject: 'Claim', paragraphs: ['I claim ₹2,15,400.', 'Please settle it.'] };
+  const l = { why: 'w', kind: 'claim', subject: 'Claim for account 30214', paragraphs: ['I claim ₹2,15,400.', 'Please settle it.'] };
   runTool('draft_letter', l, c); runTool('draft_letter', l, c);
   assert.equal(c.state.letters.length, 1);
 });
@@ -150,9 +150,10 @@ test('an answer in the wrong language is sent back', () => {
   assert.equal(runTool('ask_family', { why: 'w', question: 'When did the bank get your papers?' }, { ...ready(), language: 'Tamil' }).step.status, 'rejected');
 });
 const lateCase = () => { const c = ready('2026-12-26'); c.state.facts.documentsReceivedOn = '2026-12-05'; return c; };
+const owed = 'Account 30214 holds ₹2,15,400, and ₹363 is due for the delay. You had every paper on 5 December 2026, so 20 December 2026 was the last day.';
 test('a late bank gets a complaint, not a first claim', () => {
   const late = lateCase();
-  const letter = { why: 'w', subject: 'Savings account', paragraphs: ['I claim ₹2,15,400. The 15 days in paragraph 319 are over.', 'Please settle it.'] };
+  const letter = { why: 'w', subject: 'Savings account', paragraphs: ['The 15 days in paragraph 319 are over.', owed] };
   assert.match(runTool('draft_letter', { ...letter, kind: 'claim' }, late).step.result, /complaint/);
   assert.equal(runTool('draft_letter', { ...letter, kind: 'complaint' }, late).step.status, 'ok');
 });
@@ -163,7 +164,7 @@ test('the clock check gives the rules for the delay, so a letter can name them',
 });
 test('a complaint that names the wrong rule is sent back', () => {
   const late = lateCase();
-  const complain = (rule: string) => runTool('draft_letter', { why: 'w', kind: 'complaint', subject: 'Savings account', paragraphs: [`You have not settled my claim within 15 days. This breaks paragraph ${rule}.`, 'Please pay ₹2,15,400.'] }, late).step;
+  const complain = (rule: string) => runTool('draft_letter', { why: 'w', kind: 'complaint', subject: 'Savings account', paragraphs: [`You have not settled my claim within 15 days. This breaks paragraph ${rule}.`, owed] }, late).step;
   assert.match(complain('286').result, /319 and 321/);
   assert.equal(late.state.letters.length, 0);
   assert.equal(complain('319').status, 'ok');
@@ -207,4 +208,36 @@ test('a letter to the bank holds English only', () => {
 test('a reason with letters from an unrelated language is not shown', () => {
   assert.equal(runTool('check_route', { why: 'வங்கி பணம் வழங்காதため' }, ready()).step.why, '');
   assert.equal(runTool('check_route', { why: 'Aapke khate ka raasta dekh raha hoon.' }, ready()).step.why, 'Aapke khate ka raasta dekh raha hoon.');
+});
+test('a letter that leaves something out is sent back twice at most', () => {
+  const c = lateCase(), draft = (...paragraphs: string[]) => runTool('draft_letter', { why: 'w', kind: 'complaint', subject: 'Savings account', paragraphs }, c).step;
+  const thin = ['You had all my papers on 5 December 2026 and broke paragraph 319.', 'Please pay ₹2,15,400.'];
+  assert.match(draft(...thin).result, /leaves out the number of the savings account \(30214\); the last of the 15 days \(20 December 2026\); what the bank owes for the delay so far \(at least ₹363\)\.$/);
+  assert.equal(draft(...thin).status, 'rejected');
+  assert.equal(c.state.letters.length, 0);
+  assert.equal(draft(...thin).status, 'ok', 'a thin letter is better than none');
+});
+test('only the demands from this turn have to be answered', () => {
+  const ask = (c: ToolContext) => { runTool('check_demand', { why: 'w', demand: 'succession_certificate', docId: 'letter', quote: 'submit a Succession Certificate' }, c); return c; };
+  const reply = (c: ToolContext) => runTool('draft_letter', { why: 'w', kind: 'reply', subject: 'Savings account 30214', paragraphs: ['I am the registered nominee.', 'Please settle my claim.'] }, c).step;
+  assert.match(reply(ask(ready())).result, /leaves out that the bank can’t ask for a succession certificate/);
+  const earlier = ask(ready());
+  assert.equal(reply({ ...earlier, oldFindings: earlier.state.findings.map(f => f.id) }).status, 'ok');
+});
+for (const [how, paragraphs] of [['one text', 'I am the registered nominee.\n\nPlease settle my claim.'], ['a list of one', ['I am the registered nominee.\n\nPlease settle my claim.']], ['single line breaks', ['I am the registered nominee.\nPlease settle my claim.']], ['a longer list', ['I am the registered nominee.\n\nPlease settle my claim.', 'Thank you.']]] as const) test(`a letter sent as ${how} is split into its paragraphs`, () => {
+  const c = ready(), { step } = runTool('draft_letter', { why: 'w', kind: 'claim', subject: 'Claim for account 30214', paragraphs }, c);
+  assert.equal(step.status, 'ok', step.result);
+  assert.deepEqual(c.state.letters[0]!.paragraphs.slice(0, 2), ['I am the registered nominee.', 'Please settle my claim.']);
+});
+test('a letter of the wrong length is told how many paragraphs it has', () => {
+  const draft = (paragraphs: unknown) => runTool('draft_letter', { why: 'w', kind: 'claim', subject: 'Claim for account 30214', paragraphs }, ready()).step;
+  assert.equal(draft(['Please settle my claim.']).result, 'Use 2 to 6 paragraphs. This letter has 1.');
+  assert.match(draft(Array(9).fill('Please settle my claim.')).result, /This letter has 9\./);
+  assert.match(draft(7).result, /must be a list/);
+  assert.match(draft([]).result, /This letter has 0\./);
+});
+test('a letter full of spaces does not stall the server', () => {
+  const started = performance.now(), { step } = runTool('draft_letter', { why: 'w', kind: 'claim', subject: 'Claim for account 30214', paragraphs: `Please${' '.repeat(60_000)}settle.` }, ready());
+  assert.equal(step.status, 'rejected');
+  assert.ok(performance.now() - started < 300, `${Math.round(performance.now() - started)} ms`);
 });

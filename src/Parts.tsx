@@ -22,7 +22,7 @@ export function Rule({ para }: { para: string }) {
   );
 }
 
-export function Steps({ steps, running, open, onToggle }: { steps: Step[]; running: boolean; open: boolean; onToggle: () => void }) {
+export function Steps({ steps, running, busy, open, onToggle }: { steps: Step[]; running: boolean; busy: boolean; open: boolean; onToggle: () => void }) {
   const { t, language } = useT();
   const reads = steps.filter(s => s.tool === 'read_document' && s.status === 'ok');
   const firstRead = steps.findIndex(s => s.tool === 'read_document' && s.status === 'ok');
@@ -45,7 +45,7 @@ export function Steps({ steps, running, open, onToggle }: { steps: Step[]; runni
               <p className="step-result">{s.result}</p>
             </li>
           ))}
-          {running && <li className="pending"><p className="step-title">{t(steps.length ? 'Choosing the next step…' : 'Looking at the case…')}</p></li>}
+          {running && <li className="pending"><p className="step-title">{t(busy ? 'The AI model is busy. Waiting a moment…' : steps.length ? 'Choosing the next step…' : 'Looking at the case…')}</p></li>}
         </ol>
       )}
     </div>

@@ -1,9 +1,9 @@
-import { addDays, isIsoDate, longDate } from './dates.ts';
+import { addDays, isIsoDate, longDate, rupees } from './dates.ts';
 import { bankRateOn, caseParas, clock } from './engine.ts';
 import { answerIn } from './extras.ts';
 import { answersReceived, even, plain, saysReceivedIn } from './languages.ts';
 import { LOCKER_PER_DAY, RULES, THRESHOLD } from './rules.ts';
-import type { Doc, Facts, LetterKind } from './types.ts';
+import { DEMANDS, type DemandKind, type Doc, type Facts, type Finding, type LetterKind } from './types.ts';
 
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
 const squash = (s: string) => even(s).toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, '-').replace(/\s+/g, ' ').trim();
@@ -114,7 +114,9 @@ export function checkText(words: string, facts: Facts, docs: Doc[], today: strin
   const counts = new Set([15, 30, 90, c.day, c.daysLate, c.depositDaysLate, c.lockerDaysLate, ...[...docText.matchAll(COUNT)].map(m => valueOf(m[1]!))]);
   for (const m of text.matchAll(COUNT)) if (!counts.has(valueOf(m[1]!))) problems.push(`“${m[0]}” does not match the count of days.`);
 
-  if (/\[[^\]]*\]|_{3,}|\bXX+\b/.test(text)) problems.push('There is an unfilled placeholder.');
+  // Banks mask account numbers, as in XXXX XXXX 1234. That is not a blank to fill in.
+  const unmasked = facts.assets.reduce((t, a) => /\d/.test(a.number ?? '') ? t.replaceAll(a.number!, ' ') : t, text);
+  if (/\[[^\]]*\]|_{3,}|\bXX+\b/.test(unmasked)) problems.push('There is an unfilled placeholder.');
   return problems;
 }
 
@@ -138,6 +140,41 @@ export function checkParas(kind: LetterKind, parts: string[], facts: Facts): str
   const needsRule = kind === 'complaint' || kind === 'shortfall' || kind === 'ombudsman';
   if (needsRule && !problems.size && !named.some(p => delay.includes(p))) problems.add(`Name the rule the bank broke by being late. ${rules}`);
   return [...problems];
+}
+
+/** The words that show a letter answers a demand. */
+const ANSWERS: Partial<Record<DemandKind, RegExp>> = {
+  succession_certificate: /succession/i, probate: /probate|administration/i, indemnity_bond: /indemnity/i, third_party_surety: /suret|guarant/i,
+  legal_heir_proof: /heir|affidavit/i, other_heirs_no_objection: /objection|heir/i, home_branch_only: /branch/i, more_time: /\b15\b|fifteen/i,
+};
+/** The given name, without titles and initials. */
+const givenName = (name: string) => name.toLowerCase().match(/(?<![\p{L}\p{M}])(?!(?:mrs|smt|shri|sri|kum)(?![\p{L}\p{M}]))[\p{L}\p{M}]{3,}/u)?.[0];
+/** What a letter needs to be of use, and this one leaves out. demands: what the bank asked for and the letter has to answer. */
+export function checkComplete(kind: LetterKind, text: string, facts: Facts, demands: Finding[], today: string): string[] {
+  const c = clock(facts, today), amounts = amountsIn(text).map(a => a.value), dates = datesIn(text).map(d => d.iso), missing: string[] = [];
+  const states = (...values: number[]) => values.every(v => amounts.includes(v)), says = (iso: string) => dates.some(d => iso.endsWith(d));
+  const joined = text.replace(/(?<=\d)[\s-]+(?=\d)/g, ''), claimant = givenName(facts.claimantName ?? '');
+  // An account that names someone else as nominee is not this person's to claim.
+  const theirs = (nominee?: string) => !claimant || !givenName(nominee ?? '') || givenName(nominee!) === claimant;
+  const numbered = facts.assets.filter(a => a.kind !== 'govt_scheme' && /\d/.test(a.number ?? '') && theirs(a.nomineeName));
+  const unnamed = numbered.filter(a => !joined.includes(a.number!.replace(/\D/g, '')));
+  // One number is enough for the bank to find the case, except where every account is claimed.
+  const wanted = kind === 'reply' || kind === 'shortfall' ? (unnamed.length === numbered.length ? unnamed.slice(0, 1) : []) : unnamed;
+  missing.push(...wanted.map(a => `the number of the ${a.label.toLowerCase()} (${a.number})`));
+  if (kind === 'claim') return missing;
+
+  if (c.deadline) {
+    if (!says(facts.documentsReceivedOn!)) missing.push(`the day the bank had every document (${longDate(facts.documentsReceivedOn!)})`);
+    if (!says(c.deadline)) missing.push(`the last of the 15 days (${longDate(c.deadline)})`);
+  }
+  if (kind === 'reply' || kind === 'complaint') for (const d of new Set(demands.filter(f => f.verdicts.some(v => v.verdict === 'cannot_ask')).map(f => f.demand))) if (ANSWERS[d]?.test(text) === false && !(d === 'more_time' && c.deadline && says(c.deadline))) missing.push(`that the bank can’t ask for ${DEMANDS[d]}`);
+  if (kind === 'reply') return missing;
+
+  const balances = facts.assets.filter(a => a.kind === 'deposit').map(a => a.balance);
+  if (!facts.depositsPaidOn && c.principal && !states(c.principal) && !states(...balances)) missing.push(`the money the bank still holds (${rupees(c.principal)})`);
+  const parts = [c.interest, c.lockerOwed].filter((n): n is number => !!n);
+  if (c.stillOwed && !states(c.stillOwed) && !(c.stillOwed === c.total && states(...parts))) missing.push(`what the bank owes for the delay so far (at least ${rupees(c.stillOwed)})`);
+  return missing;
 }
 
 /** Says why a kind of letter should not be sent now, or null if it is right to send. */

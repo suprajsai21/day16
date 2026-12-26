@@ -78,7 +78,7 @@ for (const bad of [
 
 for (const [language, text, stray] of [
   ['Tamil', 'வங்கி தாமதம் செய்தது. 因此 நான் demanding கடிதம் எழுதினேன்.', ['因此', 'demanding']], ['Tamil', 'பணம் வழங்காதため புகார்', ['வழங்காதため']], ['Hindi', 'बैंक ने ব্যাংক देर की', ['ব্যাংক']],
-  ['Hindi', 'आपका claim form तैयार है।', ['claim', 'form']], ['English', 'The bank is late. 因此 I wrote a letter.', ['因此']], ['English', 'The paper (因此) is odd.', ['因此']],
+  ['Hindi', 'आपका claim form तैयार है।', ['claim', 'form']], ['Tamil', '05 December 2026 அன்று வழங்கினீர்கள்.', ['December']], ['English', 'The last day was 20 December 2026.', []], ['English', 'The bank is late. 因此 I wrote a letter.', ['因此']], ['English', 'The paper (因此) is odd.', ['因此']],
   ['Hindi', 'RBI के नियम (paragraph 286) कहते हैं: paragraph 319 देखें।', []], ['Hindi', 'SBI ने “indemnity bond” और उत्तराधिकार प्रमाण पत्र (succession certificate) माँगा।', []], ['Bengali', 'State Bank of India কাগজ পেয়েছে।', []],
   ['Telugu', 'cms.rbi.org.in లో లేదా crpc@rbi.org.in కు రాయండి.', []], ['English', 'The bank wrote “उत्तराधिकार प्रमाण पत्र” in its letter.', []], ['English', 'You can refuse this.', []],
 ] as [string, string, string[]][]) test(`${stray.length ? `finds ${stray.join(', ')}` : 'finds nothing stray'} in ${language}: ${text}`, () => assert.deepEqual(strayWords(language, text), stray));
