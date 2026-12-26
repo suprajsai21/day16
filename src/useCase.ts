@@ -20,6 +20,9 @@ const load = (): Session | null => {
     return { ...s, entries: s.entries.map(e => e.status === 'running' ? { ...e, status: 'error', error: 'This step was interrupted. Run it again.' } : e) };
   } catch { return null; }
 };
+const LOST = 'The connection dropped before the agent finished. Try again.';
+/** Our own errors are plain Errors with a sentence to show. Anything else is the browser's wording for a lost connection. */
+export const plainError = (e: unknown) => e instanceof Error && e.name === 'Error' ? e.message : LOST;
 const wait = (ms: number, signal: AbortSignal) => new Promise<void>((ok, no) => {
   const t = setTimeout(ok, ms);
   signal.addEventListener('abort', () => { clearTimeout(t); no(signal.reason); }, { once: true });
@@ -44,7 +47,7 @@ async function runLive(req: RunRequest, onEvent: (e: AgentEvent) => void, signal
       onEvent(e);
     }
   }
-  if (!ended) throw new Error('The connection dropped before the agent finished. Try again.');
+  if (!ended) throw new Error(LOST);
 }
 
 const recordings = new Map<string, Promise<Recording>>();
@@ -108,7 +111,7 @@ export function useCase() {
       if (mode === 'recorded') await runRecorded(s.sampleId!, entryId, onEvent, ctl.signal);
       else await runLive({ state: s.state, docs: s.docs, newDocIds: entry.docIds, today: entry.date, request: entry.request, language: s.language }, onEvent, ctl.signal);
     } catch (e) {
-      if (!ctl.signal.aborted) patch(entryId, x => ({ ...x, status: 'error', error: (e as Error).message }));
+      if (!ctl.signal.aborted) patch(entryId, x => ({ ...x, status: 'error', error: plainError(e) }));
     }
   }, [patch, update]);
 

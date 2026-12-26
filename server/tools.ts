@@ -1,9 +1,10 @@
 import { clock, checkDemand, routeAssets } from '../shared/engine.ts';
 import { aiNote } from '../shared/extras.ts';
-import { checkLetterKind, checkText, parasIn, quoteIsIn, saysReceived, valueMatchesQuote } from '../shared/guard.ts';
+import { checkLetterKind, checkText, onlyAmountLine, parasIn, quoteIsIn, repliesReceived, saysReceived, valueMatchesQuote } from '../shared/guard.ts';
 import { isIsoDate, longDate, rupees } from '../shared/dates.ts';
+import { isWrittenIn } from '../shared/languages.ts';
 import { FORMS, OMBUDSMAN, RULES } from '../shared/rules.ts';
-import { DEMANDS, DOCUMENTS, type Asset, type CaseState, type DemandKind, type Doc, type Facts, type FamilyMessage, type LetterKind, type Question, type Source, type Step } from '../shared/types.ts';
+import { DEMANDS, DOCUMENTS, type Asset, type CaseState, type DemandKind, type Doc, type FamilyMessage, type LetterKind, type Question, type Source, type Step } from '../shared/types.ts';
 
 export interface ToolContext { state: CaseState; docs: Doc[]; today: string; language: string }
 export interface ToolResult { step: Omit<Step, 'id'>; output: unknown; image?: string; question?: Question; message?: FamilyMessage }
@@ -26,7 +27,7 @@ export const TOOLS = [
     why,
     facts: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['field', 'value', 'docId', 'quote'], properties: {
       field: { type: 'string', enum: FIELDS }, docId: str, quote: str,
-      value: { type: 'string', description: 'Dates as YYYY-MM-DD. will, dispute and courtOrder as yes or no. bankType as commercial or cooperative. amountPaid as whole rupees. documentsReceivedOn is the day the bank confirmed it had every document; leave it out if nothing says so. lockerDateOfferedOn is the date of the letter in which the bank offered an inventory appointment, not the appointment itself.' },
+      value: { type: 'string', description: 'Dates as YYYY-MM-DD. will, dispute and courtOrder as yes or no. bankType as commercial or cooperative. amountPaid as whole rupees. documentsReceivedOn is the day the bank received every required document, from the bank’s confirmation or from the family saying they handed everything in; leave it out if no date is given or a required paper is still missing. lockerDateOfferedOn is the date of the letter in which the bank offered an inventory appointment, not the appointment itself.' },
     } } },
     assets: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['id', 'kind', 'label', 'number', 'balance', 'nomination', 'docId', 'quote'], properties: {
       id: { type: 'string', description: 'Short id such as savings, fd, locker, ppf. Reuse it to update.' },
@@ -66,13 +67,14 @@ function sourceFor(c: ToolContext, docId: unknown, quote: unknown): Source {
   return { docId: doc.id, quote: q, checked: doc.kind === 'text' };
 }
 
-function setFact(facts: Facts, field: string, raw: string, source: Source) {
+function setFact(c: ToolContext, field: string, raw: string, source: Source) {
+  const facts = c.state.facts;
   const set = (v: unknown) => { (facts as unknown as Record<string, unknown>)[field] = v; facts.sources[field] = source; };
   if ((TEXT_FIELDS as readonly string[]).includes(field)) return set(raw);
   if ((DATE_FIELDS as readonly string[]).includes(field)) {
     if (!isIsoDate(raw)) throw new Error(`${field} must be a real date as YYYY-MM-DD.`);
-    if (!valueMatchesQuote(raw, source.quote)) throw new Error(`The quote for ${field} does not contain that date.`);
-    if (field === 'documentsReceivedOn' && !saysReceived(source.quote)) throw new Error('This quote does not say the bank received the documents. A letter’s own date, or a request for papers, does not start the clock.');
+    if (!valueMatchesQuote(raw, source.quote, c.today)) throw new Error(`The quote for ${field} does not contain that date.`);
+    if (field === 'documentsReceivedOn' && !saysReceived(source.quote) && !repliesReceived(c.docs.find(d => d.id === source.docId)!)) throw new Error('This quote does not say the bank received the documents. A letter’s own date, or a request for papers, does not start the clock.');
     return set(raw);
   }
   if ((YES_NO_FIELDS as readonly string[]).includes(field)) {
@@ -86,22 +88,29 @@ function setFact(facts: Facts, field: string, raw: string, source: Source) {
   if (field === 'amountPaid') {
     const n = Number(raw.replace(/[₹,\s]/g, ''));
     if (!Number.isFinite(n) || n < 0) throw new Error('amountPaid must be whole rupees.');
-    if (!valueMatchesQuote(Math.round(n), source.quote)) throw new Error('The quote does not contain that amount.');
+    if (!valueMatchesQuote(Math.round(n), source.quote, c.today)) throw new Error('The quote does not contain that amount.');
     return set(Math.round(n));
   }
   throw new Error(`Unknown field ${field}.`);
 }
 
-function makeAsset(a: Record<string, unknown>, source: Source): Asset {
+function makeAsset(a: Record<string, unknown>, source: Source, c: ToolContext): Asset {
   const kind = a.kind as Asset['kind'], nomination = a.nomination as Asset['nomination'], balance = a.balance;
   if (!['deposit', 'locker', 'govt_scheme'].includes(kind)) throw new Error('Unknown kind of account.');
   if (!['nominee', 'survivorship', 'none', 'unknown'].includes(nomination)) throw new Error('Unknown nomination value.');
   if (typeof balance !== 'number' || !Number.isInteger(balance) || balance < 0) throw new Error('balance must be whole rupees.');
-  if (kind !== 'locker' && !valueMatchesQuote(balance, source.quote)) throw new Error(`The quote for ${String(a.label)} does not contain ${rupees(balance)}.`);
+  if (kind !== 'locker' && !valueMatchesQuote(balance, source.quote, c.today)) {
+    const line = onlyAmountLine(c.docs.find(d => d.id === source.docId)!, balance);
+    if (!line) throw new Error(`The quote for ${String(a.label)} does not contain ${rupees(balance)}.`);
+    source = { ...source, quote: line };
+  }
   const nominee = typeof a.nomineeName === 'string' && a.nomineeName ? { nomineeName: a.nomineeName } : {};
   const number = typeof a.number === 'string' && a.number ? { number: a.number } : {};
   return { id: text(a.id, 'id'), kind, label: text(a.label, 'label'), balance: kind === 'locker' ? 0 : balance, nomination, source, ...number, ...nominee };
 }
+
+/** What the family reads must be in the language they chose, and must not hold a figure from nowhere. */
+const forFamily = (words: string, c: ToolContext) => [...(isWrittenIn(c.language, words) ? [] : [`Write this in ${c.language}, in its own script.`]), ...checkText(words, c.state.facts, c.docs, c.today)];
 
 let counter = 0;
 const newId = (p: string) => `${p}-${Date.now().toString(36)}-${(counter++).toString(36)}`;
@@ -121,12 +130,12 @@ const HANDLERS: Record<string, (a: Record<string, unknown>, c: ToolContext) => {
     const facts = arr(a.facts), assets = arr(a.assets);
     const refused: string[] = [], saved: string[] = [];
     for (const f of facts) {
-      try { setFact(c.state.facts, text(f.field, 'field'), text(f.value, 'value'), sourceFor(c, f.docId, f.quote)); saved.push(String(f.field)); }
+      try { setFact(c, text(f.field, 'field'), text(f.value, 'value'), sourceFor(c, f.docId, f.quote)); saved.push(String(f.field)); }
       catch (e) { refused.push((e as Error).message); }
     }
     for (const x of assets) {
       try {
-        const asset = makeAsset(x, sourceFor(c, x.docId, x.quote));
+        const asset = makeAsset(x, sourceFor(c, x.docId, x.quote), c);
         const at = c.state.facts.assets.findIndex(o => o.id === asset.id || (o.kind === asset.kind && !!o.number && o.number === asset.number));
         if (at >= 0) c.state.facts.assets[at] = { ...asset, id: c.state.facts.assets[at]!.id }; else c.state.facts.assets.push(asset);
         saved.push(asset.label);
@@ -166,7 +175,7 @@ const HANDLERS: Record<string, (a: Record<string, unknown>, c: ToolContext) => {
 
   check_clock(_a, c) {
     const k = clock(c.state.facts, c.today);
-    const result = k.status === 'not_started' ? 'The 15 days have not started. The bank must first confirm it has every document.'
+    const result = k.status === 'not_started' ? 'The 15 days have not started. They run from the day the bank has every document, and no such date is recorded.'
       : k.status === 'running' ? `Day ${k.day} of 15. The bank has until ${longDate(k.deadline!)}.`
       : k.status === 'settled' ? 'Paid in full. Nothing more is owed.'
       : k.status === 'paid_short' ? `The bank has paid, but left out ${rupees(k.stillOwed)} for being late.`
@@ -191,14 +200,16 @@ const HANDLERS: Record<string, (a: Record<string, unknown>, c: ToolContext) => {
     return { title, result: 'Every amount, date and rule number matches. Waiting for your approval.', output: { accepted: true, status: 'Waiting for the family to approve.' } };
   },
 
-  ask_family(a) {
+  ask_family(a, c) {
     const question = { id: newId('question'), text: text(a.question, 'question'), why: typeof a.why === 'string' ? a.why : '' };
+    const problems = forFamily(question.text, c);
+    if (problems.length) return { title: 'Rechecked the question', result: problems.join(' '), output: { asked: false, problems }, rejected: true };
     return { title: 'Has a question for you', result: question.text, output: { asked: true, next: 'Now call tell_family.' }, question };
   },
 
   tell_family(a, c) {
     const message = { headline: text(a.headline, 'headline'), body: text(a.body, 'body'), nextStep: text(a.nextStep, 'nextStep'), language: c.language };
-    const problems = checkText([message.headline, message.body, message.nextStep].join('\n'), c.state.facts, c.docs, c.today);
+    const problems = forFamily([message.headline, message.body, message.nextStep].join('\n'), c);
     if (problems.length) return { title: 'Rechecked the summary', result: problems.join(' '), output: { accepted: false, problems }, rejected: true };
     return { title: 'Summed up', result: message.headline, output: { accepted: true }, message };
   },

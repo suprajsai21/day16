@@ -1,10 +1,12 @@
 import { addDays, isIsoDate, longDate } from './dates.ts';
 import { bankRateOn, clock } from './engine.ts';
+import { answerIn } from './extras.ts';
+import { answersReceived, even, plain, saysReceivedIn } from './languages.ts';
 import { LOCKER_PER_DAY, RULES, THRESHOLD } from './rules.ts';
 import type { Doc, Facts, LetterKind } from './types.ts';
 
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
-const squash = (s: string) => s.toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, '-').replace(/\s+/g, ' ').trim();
+const squash = (s: string) => even(s).toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, '-').replace(/\s+/g, ' ').trim();
 
 const ONES = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
 const TENS = ['twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
@@ -30,7 +32,7 @@ function valueOf(text: string): number {
   return Math.round((total + current) * 100) / 100;
 }
 
-const MONEY = new RegExp(`(?:(₹|\\bRs\\.?|\\bINR|\\bRupees?)\\s*|(?<![\\w.,]))(${NUMBER})(?!\\d)(\\s*/-|\\s*(?:rupees?\\b|INR\\b|रुपय|रुपए|ரூபாய்|రూపాయ|টাকা))?`, 'gi');
+const MONEY = new RegExp(`(?:(₹|\\bRs\\.?|\\bINR|\\bRupees?)\\s*|(?<![\\w.,]))(${NUMBER})(?!\\d)(\\s*/-|\\s*(?:rupees?\\b|INR\\b|Rs\\b|रुपय|रुपए|ரூபாய்|రూపాయ|টাকা))?`, 'gi');
 /** Finds amounts, with or without a currency sign. A bare number counts when it is grouped like 8,40,000 or uses lakh or crore. */
 function amountsIn(text: string) {
   return [...text.matchAll(MONEY)].flatMap(m => {
@@ -43,8 +45,11 @@ function amountsIn(text: string) {
   });
 }
 
-const COUNT = new RegExp(`(?<![\\w.,])(${NUMBER})(?:[\\s-]+(?:calendar|working|business|late|full|more|extra)){0,3}[\\s-]*(?:days?\\b|दिन|நாள்|நாட்|రోజు|দিন)`, 'gi');
-const RATE = new RegExp(`(?<![\\w.,])(${NUMBER})\\s*(?:%|per\\s?cent\\b|प्रतिशत)`, 'gi');
+const COUNT = new RegExp(`(?<![\\w.,])(${NUMBER})(?:[\\s-]+(?:calendar|working|business|late|full|more|extra)){0,3}[\\s-]*days?\\b`, 'gi');
+const RATE = new RegExp(`(?<![\\w.,])(${NUMBER})\\s*(?:%|per\\s?cent\\b)`, 'gi');
+const AGO = new RegExp(`(?<![\\w.,])(${NUMBER})\\s+(day|week)s?\\s+(?:ago|back)\\b`, 'gi');
+const ANY_NUMBER = new RegExp(NUMBER, 'gi');
+const SHORT: Record<string, string> = { k: 'thousand', l: 'lakh', cr: 'crore' };
 
 const MONTH = `(${MONTHS.map(m => m === 'may' ? m : `${m.slice(0, 3)}(?:${m === 'september' ? 't(?:ember)?' : m.slice(3)})?`).join('|')})\\b\\.?`;
 const ORDINAL = '(\\d{1,2})(?:st|nd|rd|th)?';
@@ -75,15 +80,15 @@ function datesIn(text: string): { text: string; iso: string }[] {
 export const parasIn = (text: string) => [...text.matchAll(/\bpara(?:graph)?s?\.?\s+(\d+(?:(?:\s*,\s*|\s+and\s+|\s*&\s*)\d+)*)/gi)].flatMap(m => m[1]!.match(/\d+/g)!);
 
 export function quoteIsIn(doc: Doc, quote: string): boolean {
-  const q = squash(quote);
-  return q.length > 0 && doc.kind === 'text' && squash(doc.text ?? '').includes(q);
+  const has = (read: (s: string) => string) => squash(read(doc.text ?? '')).includes(squash(read(quote)));
+  return squash(quote).length > 0 && doc.kind === 'text' && (has(s => s) || has(plain));
 }
 
 /** Lists everything in a text that the engine or the case documents cannot vouch for. Empty means clean. */
-export function checkText(text: string, facts: Facts, docs: Doc[], today: string): string[] {
-  const c = clock(facts, today);
+export function checkText(words: string, facts: Facts, docs: Doc[], today: string): string[] {
+  const text = plain(words), c = clock(facts, today);
   const quotes = [...Object.values(facts.sources), ...facts.assets.flatMap(a => a.source ?? [])].map(q => q.quote);
-  const docText = [...docs.map(d => d.text ?? ''), ...quotes].join('\n');
+  const docText = plain([...docs.map(d => d.text ?? ''), ...quotes].join('\n'));
   const problems: string[] = [];
 
   const amounts = new Set<number>([LOCKER_PER_DAY, THRESHOLD, c.principal, c.interest ?? -1, c.lockerOwed, c.total, c.stillOwed, facts.amountPaid ?? -1, ...facts.assets.map(a => a.balance)]);
@@ -97,7 +102,9 @@ export function checkText(text: string, facts: Facts, docs: Doc[], today: string
 
   const known = [facts.dateOfDeath, facts.documentsReceivedOn, facts.depositsPaidOn, facts.lockerDateOfferedOn, facts.complaintFiledOn, today, c.deadline, c.deadline && addDays(c.deadline, 1), c.ombudsman?.opensOn, c.ombudsman?.closesOn];
   const dates = [...known, ...datesIn(docText).map(d => d.iso)];
-  for (const d of datesIn(text)) if (!dates.some(k => k && (k === d.iso || (d.iso.length === 5 && k.endsWith(d.iso))))) problems.push(`${d.text} is not a date in this case.`);
+  // A paper may leave the year out. Then this year and its neighbours are possible.
+  const near = (iso: string) => Math.abs(Number(iso.slice(0, 4)) - Number(today.slice(0, 4))) <= 1;
+  for (const d of datesIn(text)) if (!dates.some(k => k && (k === d.iso || (d.iso.length === 5 && k.endsWith(d.iso)) || (k.length === 5 && d.iso.endsWith(k) && near(d.iso))))) problems.push(`${d.text} is not a date in this case.`);
 
   const bankRate = bankRateOn(facts.documentsReceivedOn ?? today, facts.bankRatePct);
   const rates = new Set([4, bankRate, c.ratePct]);
@@ -114,6 +121,7 @@ export function checkText(text: string, facts: Facts, docs: Doc[], today: string
 export function checkLetterKind(kind: LetterKind, facts: Facts, today: string): string | null {
   const c = clock(facts, today);
   if (kind === 'complaint' && c.status !== 'late') return c.status === 'running' ? `The bank is still in time until ${longDate(c.deadline!)}. A delay complaint would be wrong today.` : 'The clock does not show an unpaid, late claim.';
+  if (kind === 'claim' && c.status === 'late') return 'The bank already has the claim and is late. Write a complaint instead.';
   if (kind === 'shortfall' && c.status === 'late') {
     if (facts.depositsPaidOn === null && c.principal > 0) return 'No payment is recorded. If the bank has paid, record depositsPaidOn and amountPaid first. Otherwise this is a complaint, not a shortfall.';
     return 'No locker date is recorded, so the locker is still counted as late. If the bank has written to fix an inventory date, record the date of that letter as lockerDateOfferedOn first. Otherwise write a complaint.';
@@ -130,20 +138,44 @@ export function checkLetterKind(kind: LetterKind, facts: Facts, today: string): 
 
 /** The 15 days start only when the bank really has the papers, so the quote must say so. */
 export function saysReceived(quote: string): boolean {
+  if (answerIn(quote)) return saysReceived(answerIn(quote)![2]!) || repliesReceived({ from: 'family', text: quote });
+  if (saysReceivedIn(quote)) return true;
   // "It has not paid" says nothing about the papers, so it must not cancel the rest of the quote.
   const q = squash(quote).replace(/(?:\bnot|n't)\s+(?:yet\s+)?(?:been\s+)?(?:paid|pay|settled|replied|responded|answered)\b/g, ' ');
   if (/\b(please|kindly|must|should|to be|not|once|if|unless|until|except|missing|incomplete)\b|n't\b/.test(q)) return false;
   return /\b(received|acknowledged?|accepted|submitted|handed|gave|given|deposited)\b/.test(q)
-    || /\b(?:has|had|have|got|holds?)\s+(?:(?:all|every|each|the|my|our|your|of|complete|full|required|necessary|set)\s+){0,5}(?:documents?|papers?|paperwork|everything)\b/.test(q);
+    || /\b(?:has|had|have|got|holds?)\s+(?:(?:all|every|each|the|my|our|your|his|her|their|these|of|complete|full|original|required|necessary|set)\s+){0,5}(?:documents?|papers?|paperwork|everything)\b/.test(q);
+}
+
+/** Whether a note is the family's short answer to our question about the papers. A date alone means nothing without that question. */
+export function repliesReceived(note: Pick<Doc, 'from' | 'text'>): boolean {
+  const reply = note.from === 'family' ? answerIn(note.text ?? '') : null;
+  return reply !== null && answersReceived(squash(reply[1]!), squash(reply[2]!));
+}
+
+/** The line holding this amount, when it is the only amount in the paper. It can then stand in for a quote that missed it. */
+export function onlyAmountLine(doc: Doc, value: number): string | null {
+  const held = (doc.text ?? '').split('\n').flatMap(line => amountsIn(plain(line)).map(a => ({ line: line.trim(), value: a.value })));
+  return held.length && held.every(a => a.value === value) ? held[0]!.line : null;
+}
+
+/** The days a quote can mean. A date without a year is the last one that has passed, because everything recorded here has already happened. */
+function daysSaid(text: string, today: string): string[] {
+  const year = Number(today.slice(0, 4));
+  const passed = (iso: string) => iso.length > 5 ? [iso] : [0, 1, 2, 3, 4].map(n => `${year - n}-${iso}`).filter(d => isIsoDate(d) && d <= today).slice(0, 1);
+  const ago = [...text.matchAll(AGO)].map(m => addDays(today, -valueOf(m[1]!) * (/week/i.test(m[2]!) ? 7 : 1)));
+  return [...datesIn(text).flatMap(d => passed(d.iso)), ...ago, ...(/\btoday\b/i.test(text) ? [today] : []), ...(/\byesterday\b/i.test(text) ? [addDays(today, -1)] : [])];
 }
 
 /** Checks that a value is really what its quote says. */
-export function valueMatchesQuote(value: string | number, quote: string): boolean {
-  const digits = quote.replace(/(\d),(?=\d)/g, '$1');
-  if (typeof value === 'number') return new RegExp(`(^|\\D)${value}(\\D|$)`).test(digits);
+export function valueMatchesQuote(value: string | number, quote: string, today: string): boolean {
+  const text = plain(quote);
+  if (typeof value === 'number') return [...text.replace(/(\d)\s?(k|l|cr)\b/gi, (_, d: string, unit: string) => `${d} ${SHORT[unit.toLowerCase()]}`).matchAll(ANY_NUMBER)].some(m => Math.abs(valueOf(m[0]) - value) < 1);
   if (!isIsoDate(value)) return true;
+  if (daysSaid(text, today).includes(value)) return true;
+  if (datesIn(text).some(d => d.iso.length > 5)) return false;
   const [y, m, d] = value.split('-') as [string, string, string];
   const month = MONTHS[Number(m) - 1]!;
-  const q = quote.toLowerCase();
+  const q = text.toLowerCase();
   return q.includes(y) && new RegExp(`(^|\\D)0?${Number(d)}(\\D|$|st|nd|rd|th)`).test(q) && (q.includes(month.slice(0, 3)) || new RegExp(`(^|\\D)0?${Number(m)}(\\D|$)`).test(q));
 }
