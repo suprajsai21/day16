@@ -4,7 +4,7 @@ import { emptyCase, type AgentEvent, type CaseState, type Doc, type FamilyMessag
 
 export interface Entry {
   id: string; date: string; title: string; story: string; docIds: string[]; request: string;
-  status: 'running' | 'done' | 'error'; mode: 'live' | 'recorded';
+  status: 'running' | 'done' | 'error'; mode: 'live' | 'recorded'; busy?: boolean;
   steps: Step[]; findings: Finding[]; letter?: Letter; message?: FamilyMessage; question?: Question; error?: string;
 }
 export interface Session { sampleId: string | null; today: string; docs: Doc[]; state: CaseState; entries: Entry[]; language: string }
@@ -89,7 +89,7 @@ export function useCase() {
     const ctl = new AbortController();
     stop.current = ctl;
     const before = new Set(s.state.findings.map(f => f.id)), lettersBefore = new Set(s.state.letters.map(l => l.id));
-    patch(entryId, e => ({ ...e, mode, status: 'running', steps: [], findings: [], letter: undefined, message: undefined, question: undefined, error: undefined }));
+    patch(entryId, e => ({ ...e, mode, status: 'running', steps: [], findings: [], letter: undefined, message: undefined, question: undefined, error: undefined, busy: false }));
 
     const absorb = (state: CaseState) => {
       update(x => x && { ...x, state });
@@ -101,6 +101,7 @@ export function useCase() {
     };
     const onEvent = (ev: AgentEvent) => {
       if (ctl.signal.aborted) return;
+      patch(entryId, e => ({ ...e, busy: ev.type === 'busy' }));
       if (ev.type === 'step') { absorb(ev.state); patch(entryId, e => ({ ...e, steps: [...e.steps, ev.step] })); }
       if (ev.type === 'message') patch(entryId, e => ({ ...e, message: ev.message }));
       if (ev.type === 'question') patch(entryId, e => ({ ...e, question: ev.question }));

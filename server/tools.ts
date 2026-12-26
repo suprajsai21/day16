@@ -1,13 +1,13 @@
 import { caseParas, clock, checkDemand, routeAssets } from '../shared/engine.ts';
 import { aiNote } from '../shared/extras.ts';
-import { checkLetterKind, checkParas, checkText, onlyAmountLine, parasIn, quoteIsIn, repliesReceived, saysReceived, valueMatchesQuote } from '../shared/guard.ts';
+import { checkComplete, checkLetterKind, checkParas, checkText, onlyAmountLine, parasIn, quoteIsIn, repliesReceived, saysReceived, valueMatchesQuote } from '../shared/guard.ts';
 import { isIsoDate, longDate, rupees } from '../shared/dates.ts';
 import { hasUnrelated, isWrittenIn, strayWords } from '../shared/languages.ts';
 import { FORMS, OMBUDSMAN, RULES } from '../shared/rules.ts';
 import { DEMANDS, DOCUMENTS, type Asset, type CaseState, type DemandKind, type Doc, type FamilyMessage, type LetterKind, type Question, type Source, type Step } from '../shared/types.ts';
 
-/** rewrites: how often this run was asked to replace a word from another language. */
-export interface ToolContext { state: CaseState; docs: Doc[]; today: string; language: string; rewrites?: number }
+/** oldFindings: demands answered in earlier turns. asked: how often this run was asked to improve a text that holds no wrong fact. */
+export interface ToolContext { state: CaseState; docs: Doc[]; today: string; language: string; oldFindings?: string[]; asked?: Record<string, number> }
 export interface ToolResult { step: Omit<Step, 'id'>; output: unknown; image?: string; question?: Question; message?: FamilyMessage }
 
 const TEXT_FIELDS = ['deceasedName', 'claimantName', 'claimantRelation', 'bankName', 'branch'] as const;
@@ -127,15 +127,24 @@ function makeAsset(a: Record<string, unknown>, source: Source, c: ToolContext): 
   return { id: text(a.id, 'id', 100), kind, label: text(a.label, 'label'), balance: kind === 'locker' ? 0 : balance, nomination, source, ...number, ...nominee };
 }
 
-/** Sends a text back for a word from another language, twice at most. After that the family gets their answer with the word in it. */
-function strayIn(language: string, words: string, c: ToolContext): string[] {
-  const stray = strayWords(language, words), before = c.rewrites ?? 0;
-  if (!stray.length || before >= 2) return [];
-  c.rewrites = before + 1;
-  return [`These words are not ${language}: ${stray.slice(0, 8).map(w => `“${w}”`).join(', ')}. Write them in ${language}.`];
+/** Sends a text back for something that is not a wrong fact, twice at most. After that the family gets it as it is, which is better than nothing. */
+function improve(c: ToolContext, about: string, found: string[], say: (list: string[]) => string): string[] {
+  const before = c.asked?.[about] ?? 0;
+  if (!found.length || before >= 2) return [];
+  c.asked = { ...c.asked, [about]: before + 1 };
+  return [say(found)];
 }
+const strayIn = (language: string, words: string, c: ToolContext) => improve(c, `words in ${language}`, strayWords(language, words), list => `These words are not ${language}: ${list.slice(0, 8).map(w => `“${w}”`).join(', ')}. Write them in ${language}.`);
 /** What the family reads must be in the language they chose, and must not hold a figure from nowhere. */
 const forFamily = (words: string, c: ToolContext) => [...(isWrittenIn(c.language, words) ? strayIn(c.language, words, c) : [`Write this in ${c.language}, in its own script.`]), ...checkText(words, c.state.facts, c.docs, c.today)];
+
+/** A model sometimes sends the whole letter as one text, with line breaks between the paragraphs. */
+function paragraphsOf(v: unknown): string[] {
+  const given = typeof v === 'string' ? [v] : v;
+  if (!Array.isArray(given)) throw new Error('paragraphs must be a list.');
+  const split = given.flatMap(p => typeof p === 'string' ? p.split(given.length === 1 ? /\n/ : /\n\s*\n/).map(s => s.trim()).filter(Boolean) : [p]);
+  return split.map(p => text(p, 'Each paragraph', 3_000));
+}
 
 let counter = 0;
 const newId = (p: string) => `${p}-${Date.now().toString(36)}-${(counter++).toString(36)}`;
@@ -216,12 +225,12 @@ const HANDLERS: Record<string, (a: Record<string, unknown>, c: ToolContext) => {
     const kind = a.kind as LetterKind;
     if (!(kind in LETTERS)) throw new Error('Unknown kind of letter.');
     const subject = text(a.subject, 'subject');
-    if (!Array.isArray(a.paragraphs)) throw new Error('paragraphs must be a list.');
-    const paragraphs = a.paragraphs.map(p => text(p, 'Each paragraph', 3_000));
+    const paragraphs = paragraphsOf(a.paragraphs);
     const title = `Drafted the ${LETTERS[kind]}`;
     const wrongTime = checkLetterKind(kind, c.state.facts, c.today);
     const full = [subject, ...paragraphs].join('\n');
-    const problems = [...(wrongTime ? [wrongTime] : []), ...(paragraphs.length < 2 || paragraphs.length > 7 ? ['Use 2 to 6 paragraphs.'] : []), ...strayIn('English', full, c), ...checkText(full, c.state.facts, c.docs, c.today), ...(wrongTime ? [] : checkParas(kind, [subject, ...paragraphs], c.state.facts))];
+    const problems = [...(wrongTime ? [wrongTime] : []), ...(paragraphs.length < 2 || paragraphs.length > 7 ? [`Use 2 to 6 paragraphs. This letter has ${paragraphs.length}.`] : []), ...strayIn('English', full, c), ...checkText(full, c.state.facts, c.docs, c.today), ...(wrongTime ? [] : checkParas(kind, [subject, ...paragraphs], c.state.facts)),
+      ...(wrongTime ? [] : improve(c, 'letter', checkComplete(kind, full, c.state.facts, c.state.findings.filter(f => !c.oldFindings?.includes(f.id)), c.today), list => `The letter leaves out ${list.join('; ')}.`))];
     if (problems.length) return { title: `${title}, then sent it back`, result: problems.join(' '), output: { accepted: false, problems }, rejected: true };
     const letter = { id: newId('letter'), kind, date: c.today, subject, paragraphs, paras: [...new Set(parasIn(full))], status: 'waiting' as const };
     c.state.letters = [...c.state.letters.filter(l => !(l.kind === kind && l.status === 'waiting')), letter];

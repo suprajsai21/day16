@@ -15,13 +15,21 @@ export class ModelError extends Error {
   status: number;
   constructor(status: number, detail: string) { super(`Model call failed (${status}): ${detail}`); this.status = status; }
 }
-function explain(e: unknown): string {
+export function explain(e: unknown): string {
   const status = e instanceof ModelError ? e.status : null;
   if (status === 401 || status === 402 || status === 403) return `Live runs are paused because the AI account refused the request (code ${status}). Your documents are still here. The sample cases can still play a recorded run.`;
+  if (status === 429) return 'The AI model is busy right now (code 429). Your documents are still here. Wait a minute, then try again.';
   return `The agent lost its connection to the AI model${status ? ` (code ${status})` : ''}. Your documents are still here. Try again.`;
 }
 
 const MAX_TURNS = 16;
+
+/** One reply holds at most one letter, question and summary, and no exact repeats. A model that gets stuck can send the same draft dozens of times. */
+function withoutRepeats(reply: AssistantMessage): AssistantMessage {
+  const key = ({ function: f }: ToolCall) => ['draft_letter', 'ask_family', 'tell_family'].includes(f.name) ? f.name : `${f.name} ${f.arguments}`;
+  const calls = reply.tool_calls ?? [], first = calls.filter((c, i) => calls.findIndex(o => key(o) === key(c)) === i);
+  return first.length === calls.length ? reply : { ...reply, tool_calls: first };
+}
 
 export const SYSTEM = `You are Day 16, an agent that helps a bereaved family in India claim a deceased person's money from a bank, and holds the bank to RBI's 15-day rule.
 
@@ -39,7 +47,7 @@ How you work
 Letters to the bank
 - English, first person as the claimant, firm and courteous. Write “I am the registered nominee”, never the claimant’s own name in the middle of a letter. Short paragraphs. State the fact, name the rule by the paragraph number a check gave you for that exact point, say what you want done.
 - Refer to "the RBI (Commercial Banks – Responsible Business Conduct) Directions, 2025" once.
-- Once the 15 days have started, say when the bank had every document and which day is or was the last.
+- Name each account with its number. Once the 15 days have started, say when the bank had every document and which day is or was the last. In a complaint, also state the money the bank holds and what it owes for the delay. In a reply, refuse each demand the bank may not make.
 - Write amounts like ₹8,40,000 and dates like 22 December 2026. Do not set response deadlines of your own. Do not threaten.
 - Interest is owed when the delay is the bank's fault. Say why it is, using the case's facts, and call it the minimum.
 - Money in an account the 15-day rules do not cover must not be counted in the claim.
@@ -68,7 +76,7 @@ function brief(req: RunRequest): string {
 }
 
 export async function runAgent(req: RunRequest, callModel: CallModel, emit: (e: AgentEvent) => void): Promise<void> {
-  const ctx: ToolContext = { state: structuredClone(req.state), docs: req.docs, today: req.today, language: req.language };
+  const ctx: ToolContext = { state: structuredClone(req.state), docs: req.docs, today: req.today, language: req.language, oldFindings: req.state.findings.map(f => f.id) };
   const start = (): ChatMessage[] => [{ role: 'system', content: SYSTEM }, { role: 'user', content: brief({ ...req, state: ctx.state }) }];
   const read = new Set<string>();
   let messages = start(), n = 0, nudged = false, restarted = false;
@@ -77,7 +85,7 @@ export async function runAgent(req: RunRequest, callModel: CallModel, emit: (e: 
     for (let turn = 0; turn < MAX_TURNS; turn++) {
       emit({ type: 'thinking' });
       let reply: AssistantMessage;
-      try { reply = await callModel(messages, TOOLS); } catch (e) {
+      try { reply = withoutRepeats(await callModel(messages, TOOLS)); } catch (e) {
         // The AI service sometimes refuses a conversation it accepted a moment ago. What was found so far is saved in the case, so a new conversation can carry on from there, once.
         if (restarted || !(e instanceof ModelError) || e.status !== 400) throw e;
         console.error('[agent] starting a new conversation:', e.message);

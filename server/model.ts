@@ -12,16 +12,37 @@ export const modelName = () => providers()[0]!.model;
 export const hasKey = () => Boolean(providers()[0]!.key);
 export const usage = { calls: 0, cost: 0 };
 
+/** How long one run may wait for a busy AI service, in all. */
+const PATIENCE = 60_000;
+/** The waiting time a busy service asks for, with half a second to spare, or null if it names none. */
+function askedWait(res: Response): number | null {
+  const said = res.headers.get('retry-after') ?? '', ms = /^[\d.]+$/.test(said) ? Number(said) * 1000 : Date.parse(said) - Date.now();
+  return Number.isFinite(ms) ? Math.max(0, ms) + 500 : null;
+}
+const pause = (ms: number, signal?: AbortSignal) => new Promise<void>(done => {
+  if (signal?.aborted) return done();
+  const end = () => { clearTimeout(timer); signal?.removeEventListener('abort', end); done(); };
+  const timer = setTimeout(end, ms);
+  signal?.addEventListener('abort', end);
+});
+
 /**
  * Calls the model for one run. If an account refuses or keeps failing, the rest of the run uses the next one.
- * If the backup fails too, the first account gets one more chance. It may only have been busy, so its error is the one to show.
+ * If the backup fails too, the first account gets one more chance. It may only have been busy, so then the run waits for it.
  */
-export function openRouter(signal?: AbortSignal): CallModel {
+export function openRouter(signal?: AbortSignal, onBusy = () => {}): CallModel {
   const set = providers();
-  let [account, ...spare] = set.length > 1 ? [...set, set[0]!] : set;
+  let [account, ...spare] = set.length > 1 ? [...set, set[0]!] : set, patience = PATIENCE;
+  const wait: Wait = async ms => {
+    if (spare.length || ms > patience) return false;
+    patience -= ms;
+    onBusy();
+    await pause(ms, signal);
+    return true;
+  };
   return async (messages, tools) => {
     for (;;) {
-      try { return await ask(account!, signal)(messages, tools); } catch (e) {
+      try { return await ask(account!, wait, signal)(messages, tools); } catch (e) {
         const next = spare.shift();
         if (!next || signal?.aborted) throw e;
         console.error(`[agent] ${account!.name} failed, so ${next.name} takes over:`, e instanceof Error ? e.message : e);
@@ -33,8 +54,10 @@ export function openRouter(signal?: AbortSignal): CallModel {
 
 /** Room for the answer, in tokens. An account with little credit refuses the long one, and the short one still holds a letter. */
 const LONG = 4000, SHORT = 1500;
+/** Waits for a busy service. False if another account can take over, or the run has waited long enough. */
+type Wait = (ms: number) => Promise<boolean>;
 
-function ask({ name, url, key, model }: Provider, signal?: AbortSignal): CallModel {
+function ask({ name, url, key, model }: Provider, wait: Wait, signal?: AbortSignal): CallModel {
   return async (messages, tools) => {
     const [system, ...rest] = messages;
     let room = Number(process.env.MAX_TOKENS) || LONG;
@@ -51,12 +74,18 @@ function ask({ name, url, key, model }: Provider, signal?: AbortSignal): CallMod
         method: 'POST', body: body(), signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
         headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
       }).catch(e => { if (attempt < 2 && !signal?.aborted && !timeout.aborted) return null; throw e; });
-      if (!res) { await new Promise(r => setTimeout(r, 800 * 2 ** attempt)); continue; }
+      if (!res) { await pause(800 * 2 ** attempt, signal); continue; }
       const json = await res.json().catch(() => null) as { choices?: { message: AssistantMessage }[]; error?: { message: string }; usage?: { cost?: number } } | null;
       const message = json?.choices?.[0]?.message;
       if (res.ok && message) { usage.calls++; usage.cost += json?.usage?.cost ?? 0; return message; }
       if (res.status === 402 && room > SHORT) { room = SHORT; continue; }
-      if (attempt < 2 && (res.status === 429 || res.status >= 500 || res.ok)) { await new Promise(r => setTimeout(r, 800 * 2 ** attempt)); continue; }
+      if (res.status === 429 || res.status >= 500 || res.ok) {
+        const asked = askedWait(res);
+        if (asked === null && attempt < 2) { await pause(800 * 2 ** attempt, signal); continue; }
+        console.error(`[agent] ${name} is busy (${res.status})${asked === null ? '' : ` and asks for ${Math.round(asked / 1000)} s`}`);
+        // Longer each time, so a service that names no real waiting time is not asked over and over.
+        if (await wait(Math.max(asked ?? 0, Math.min(20_000, 1250 * 2 ** attempt)))) continue;
+      }
       throw new ModelError(res.status, json?.error?.message ?? 'no reply');
     }
   };

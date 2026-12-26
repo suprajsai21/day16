@@ -67,7 +67,7 @@ function EntryView({ entry, latest, session, api, live }: { entry: Entry; latest
     <section className="entry" ref={ref} aria-busy={running}>
       <header><time className="label" dateTime={entry.date}>({language === 'English' ? shortDate(entry.date) : day(entry.date)})</time><div><h2>{t(entry.title)}</h2><p>{entry.story || t(entry.request)}</p></div></header>
       {entry.mode === 'recorded' && <p className="recorded label">Recorded run of the real agent, played back. Not live.</p>}
-      {(running || entry.steps.length > 0) && <Steps steps={entry.steps} running={running} open={open ?? shown} onToggle={() => setOpen(!(open ?? shown))} />}
+      {(running || entry.steps.length > 0) && <Steps steps={entry.steps} running={running} busy={Boolean(entry.busy)} open={open ?? shown} onToggle={() => setOpen(!(open ?? shown))} />}
       <div aria-live="polite">
         {entry.message && <div className="message" lang={LANGUAGES[entry.message.language]?.code ?? 'en'}><h3>{entry.message.headline}</h3><p>{entry.message.body}</p></div>}
         {entry.question && <div className="question"><h3>{entry.question.text}</h3><p>{entry.question.why}</p></div>}

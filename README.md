@@ -67,7 +67,7 @@ The language model decides what to do next and writes the words. It does not dec
 |---|---|---|
 | Agent loop | Gives the model eight tools and lets it choose the order, up to 16 turns | [server/agent.ts](server/agent.ts) |
 | Rules engine | Plain code for claim routes, demands, the clock and compensation, each with its RBI paragraph | [shared/engine.ts](shared/engine.ts) |
-| Guard | Refuses facts whose quote isn't in a typed document. Sends back letters with an amount, date, rate, day count or paragraph that comes from neither the engine nor the family's papers. Checks the family's own edits too, and warns them | [shared/guard.ts](shared/guard.ts), [shared/languages.ts](shared/languages.ts) |
+| Guard | Refuses facts whose quote isn't in a typed document. Sends back letters with an amount, date, rate, day count or paragraph that comes from neither the engine nor the family's papers, or with a paragraph that is about something else. Asks up to twice for what a letter leaves out, such as an account number, the last day or the money owed. Checks the family's own edits too, and warns them | [shared/guard.ts](shared/guard.ts), [shared/languages.ts](shared/languages.ts) |
 | Tools | Read, note facts, check route, check demand, check clock, draft letter, ask family, tell family | [server/tools.ts](server/tools.ts) |
 | Interface | React, in five languages. The count turns red only when the bank is late. Scroll scenes follow the device's motion setting, with a switch on the page | [src](src), [src/landing](src/landing) |
 
@@ -93,7 +93,7 @@ There is no tool for sending anything. The family approves every letter and send
 
 ## Checks
 
-- 346 automated tests. The page was also checked in all five languages at six screen widths, from 360 to 1920 pixels.
+- 381 automated tests. The page was also checked in all five languages at six screen widths, from 360 to 1920 pixels.
 - Stories typed in all five languages, and in Hindi with English letters, were run live with the backup model. In each one the 15 days started on the right day, the balance was right and the letter was a delay complaint.
 - Lighthouse, on a computer and a phone: 100 for accessibility, 100 for best practices, 100 for SEO (local build, 26 December 2026).
 - A first visit downloads about 210 KB in English. Each Indian font loads only when its language is chosen.
@@ -113,7 +113,7 @@ node --env-file=.env server/index.ts
 Open http://localhost:8787. To develop, run `npm run dev:server` and `npm run dev` in two terminals.
 
 ```sh
-npm test                # 346 tests: engine, guard, languages, tools, agent loop, limits, translations
+npm test                # 381 tests: engine, guard, languages, tools, agent loop, limits, translations
 docker build -t day16 . && docker run -p 8787:8787 -e OPENROUTER_API_KEY=... day16
 ```
 
@@ -121,7 +121,7 @@ To host your own copy for free, use the button. Render asks for your OpenRouter 
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/suprajsai21/day16)
 
-**Stack:** TypeScript, React, Vite, Hono, Node's own test runner. The live site runs Gemma 4 31B through Adaption; the recorded samples were made with Claude Haiku 5.5 through OpenRouter, at about a third of a US cent per step. Set `ADAPTION_API_KEY` for the first or `OPENROUTER_API_KEY` for the second. With both set, OpenRouter takes over if Adaption fails. Both gave the same demands, dates, amounts and letter types on all six sample steps.
+**Stack:** TypeScript, React, Vite, Hono, Node's own test runner. The live site runs Gemma 4 31B through Adaption; the recorded samples were made with Claude Haiku 5.5 through OpenRouter, at about a third of a US cent per step. Set `ADAPTION_API_KEY` for the first or `OPENROUTER_API_KEY` for the second. With both set, OpenRouter takes over if Adaption fails. When the AI is busy and no other account can take over, the run waits for up to a minute and the page says so. Both gave the same demands, dates, amounts and letter types on all six sample steps.
 
 **Pitch deck:** [PDF](docs/day-16-pitch.pdf) or [PowerPoint](docs/day-16-pitch.pptx)
 
