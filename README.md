@@ -4,7 +4,7 @@
 
 **Try it: [day16-9h92.onrender.com](https://day16-9h92.onrender.com)**. It runs on a free server that sleeps when nobody is using it, so the first visit can take about a minute.
 
-![On day 16 the calendar turns red and the app shows what the bank owes](docs/images/day-16.jpg)
+![The landing page: the bank has 15 days, and on day 16 it owes money](docs/images/landing.jpg)
 
 ## The problem
 
@@ -26,6 +26,8 @@ The rules sit in a long regulation that a grieving family is unlikely to read, a
 4. **Counts the 15 days**, starting when the bank confirms it has every document.
 5. **On day 16, works out what the bank owes** and drafts the complaint.
 6. **Checks the payment** when it comes, and asks for whatever was left out.
+
+![On day 16 the calendar turns red and the app shows what the bank owes](docs/images/day-16.jpg)
 
 It also makes a calendar reminder for day 16, and fills in the answers for RBI's nominee claim form from the papers.
 
@@ -107,7 +109,7 @@ To host your own copy for free, use the button. Render asks for your OpenRouter 
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/suprajsai21/day16)
 
-**Stack:** TypeScript, React, Vite, Hono, Node's own test runner. The model is Claude Haiku 5.5 through OpenRouter, at about a third of a US cent per step in our recorded runs. Set `ADAPTION_API_KEY` to run Gemma 4 31B through Adaption instead; that model matched the recorded results on all six sample steps.
+**Stack:** TypeScript, React, Vite, Hono, Node's own test runner. The live site runs Gemma 4 31B through Adaption; the recorded samples were made with Claude Haiku 5.5 through OpenRouter, at about a third of a US cent per step. Set `ADAPTION_API_KEY` for the first or `OPENROUTER_API_KEY` for the second. Both gave the same demands, dates, amounts and letter types on all six sample steps.
 
 **Pitch deck:** [docs/day-16-pitch.pptx](docs/day-16-pitch.pptx)
 
