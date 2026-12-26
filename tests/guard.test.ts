@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkComplete, checkLetterKind, checkParas, checkText, onlyAmountLine, quoteIsIn } from '../shared/guard.ts';
+import { checkAccounts, checkComplete, checkLetterKind, checkParas, checkText, onlyAmountLine, quoteIsIn } from '../shared/guard.ts';
 import { readFileSync } from 'node:fs';
 import { SAMPLES } from '../shared/samples.ts';
 import { emptyFacts, type AgentEvent, type Doc, type Facts, type LetterKind } from '../shared/types.ts';
@@ -179,4 +179,26 @@ test('an account with another person as nominee is not asked for', () => {
   const two = (other: string) => ({ ...emptyFacts(), claimantName: 'Meera Raghavan', assets: [held('111222', 'Smt. Meera R.'), held('333444', other)] });
   assert.deepEqual(checkComplete('claim', 'I hold account 111222.', two('Karthik Iyer'), [], '2026-12-26'), []);
   assert.match(checkComplete('claim', 'I hold account 111222.', two('MEERA RAGHAVAN'), [], '2026-12-26').join(), /333444/);
+});
+
+const withPpf: Facts = { ...facts, assets: [...facts.assets, { id: 'ppf', kind: 'govt_scheme', label: 'PPF account', number: 'PPF 55018', balance: 0, nomination: 'nominee' }] };
+test('a letter does not claim a government scheme under the 15-day rule', () => {
+  // From a live run on 26 December 2026.
+  assert.match(checkAccounts('I am the registered nominee for the following accounts: Savings Bank Account 3021 4408 117 and PPF Account PPF 55018.', withPpf).join(), /PPF account.*government scheme/);
+  assert.match(checkAccounts('Please also pay the PPF account.', withPpf).join(), /government scheme/);
+  assert.match(checkAccounts('You have not settled Savings 3021 4408 117 or PPF 55018.', withPpf).join(), /government scheme/);
+  assert.deepEqual(checkAccounts('This letter does not cover the PPF account.\nI hold Savings 3021 4408 117.', withPpf), []);
+});
+test('a letter does not tell the bank that a number is unknown', () => {
+  assert.match(checkAccounts('I am the registered nominee for the Savings account (number unknown).', facts).join(), /number/);
+  assert.deepEqual(checkAccounts('I am the registered nominee for the Savings account.', facts), []);
+});
+test('every recorded letter passes the check of its accounts', () => {
+  for (const [name, scene] of [['meera', 'claim'], ['meera', 'demand'], ['meera', 'late'], ['meera', 'paid']] as const) { const r = recorded(name, scene); assert.deepEqual(checkAccounts(r.text, r.facts), []); }
+});
+test('the balance and the delay money may be added up while nothing is paid', () => {
+  assert.deepEqual(check('Please pay ₹8,40,236 in all, or ₹8,45,236 with the locker.'), []);
+  assert.equal(check('Please pay ₹8,40,237 in all.').length, 1);
+  assert.equal(check('Please pay interest of ₹8,40,236.').length, 1);
+  assert.equal(checkText('Please pay ₹8,41,651 in all.', { ...facts, depositsPaidOn: '2026-12-29', amountPaid: 840000, lockerDateOfferedOn: '2026-12-29' }, docs, '2026-12-29').length, 1);
 });
