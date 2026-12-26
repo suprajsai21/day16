@@ -93,7 +93,7 @@ There is no tool for sending anything. The family approves every letter and send
 
 ## Checks
 
-- 381 automated tests. The page was also checked in all five languages at six screen widths, from 360 to 1920 pixels.
+- 389 automated tests. The page was also checked in all five languages at six screen widths, from 360 to 1920 pixels.
 - Stories typed in all five languages, and in Hindi with English letters, were run live with the backup model. In each one the 15 days started on the right day, the balance was right and the letter was a delay complaint.
 - Lighthouse, on a computer and a phone: 100 for accessibility, 100 for best practices, 100 for SEO (local build, 26 December 2026).
 - A first visit downloads about 210 KB in English. Each Indian font loads only when its language is chosen.
@@ -113,7 +113,7 @@ node --env-file=.env server/index.ts
 Open http://localhost:8787. To develop, run `npm run dev:server` and `npm run dev` in two terminals.
 
 ```sh
-npm test                # 381 tests: engine, guard, languages, tools, agent loop, limits, translations
+npm test                # 389 tests: engine, guard, languages, tools, agent loop, limits, translations
 docker build -t day16 . && docker run -p 8787:8787 -e OPENROUTER_API_KEY=... day16
 ```
 

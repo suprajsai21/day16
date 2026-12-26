@@ -1,4 +1,4 @@
-import { ModelError, type AssistantMessage, type CallModel } from './agent.ts';
+import { ModelError, type AssistantMessage, type CallModel, type ChatMessage } from './agent.ts';
 
 /** The AI accounts that have a key, in the order they are tried: Adaption, then OpenRouter as the backup. */
 function providers() {
@@ -12,8 +12,8 @@ export const modelName = () => providers()[0]!.model;
 export const hasKey = () => Boolean(providers()[0]!.key);
 export const usage = { calls: 0, cost: 0 };
 
-/** How long one run may wait for a busy AI service, in all. */
-const PATIENCE = 60_000;
+/** How long one run may wait for a busy AI service, in all. A service that names more than five minutes is not waited for. */
+const PATIENCE = 60_000, TOO_LONG = 300_000;
 /** The waiting time a busy service asks for, with half a second to spare, or null if it names none. */
 function askedWait(res: Response): number | null {
   const said = res.headers.get('retry-after') ?? '', ms = /^[\d.]+$/.test(said) ? Number(said) * 1000 : Date.parse(said) - Date.now();
@@ -52,6 +52,16 @@ export function openRouter(signal?: AbortSignal, onBusy = () => {}): CallModel {
   };
 }
 
+/** Adaption refuses fields it does not list. A reply that came from the other account has some. */
+function onlyListed(m: ChatMessage): ChatMessage {
+  if (m.role !== 'assistant') return m;
+  const { content, reasoning, reasoning_content, tool_calls } = m;
+  return {
+    role: 'assistant', content, ...(reasoning ? { reasoning } : {}), ...(reasoning_content ? { reasoning_content } : {}),
+    ...(tool_calls?.length ? { tool_calls: tool_calls.map(({ id, function: f }) => ({ id, type: 'function' as const, function: { name: f.name, arguments: f.arguments } })) } : {}),
+  };
+}
+
 /** Room for the answer, in tokens. An account with little credit refuses the long one, and the short one still holds a letter. */
 const LONG = 4000, SHORT = 1500;
 /** Waits for a busy service. False if another account can take over, or the run has waited long enough. */
@@ -66,7 +76,7 @@ function ask({ name, url, key, model }: Provider, wait: Wait, signal?: AbortSign
       model, max_tokens: room, tools,
       ...(name === 'openrouter'
         ? { reasoning: { effort: 'low' }, messages: [{ role: 'system', content: [{ type: 'text', text: system!.content, cache_control: { type: 'ephemeral' } }] }, ...rest] }
-        : { messages }),
+        : { messages: messages.map(onlyListed) }),
     });
     for (let attempt = 0; ; attempt++) {
       const timeout = AbortSignal.timeout(90_000);
@@ -83,8 +93,9 @@ function ask({ name, url, key, model }: Provider, wait: Wait, signal?: AbortSign
         const asked = askedWait(res);
         if (asked === null && attempt < 2) { await pause(800 * 2 ** attempt, signal); continue; }
         console.error(`[agent] ${name} is busy (${res.status})${asked === null ? '' : ` and asks for ${Math.round(asked / 1000)} s`}`);
-        // Longer each time, so a service that names no real waiting time is not asked over and over.
-        if (await wait(Math.max(asked ?? 0, Math.min(20_000, 1250 * 2 ** attempt)))) continue;
+        // Longer each time, so the service is not asked over and over. One that names a full minute often answers sooner, so that is tried in shorter steps.
+        const step = Math.min(20_000, 1250 * 2 ** attempt), ms = asked !== null && asked <= 21_000 ? Math.max(asked, step) : step;
+        if ((asked ?? 0) < TOO_LONG && await wait(ms)) continue;
       }
       throw new ModelError(res.status, json?.error?.message ?? 'no reply');
     }
