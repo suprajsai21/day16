@@ -76,6 +76,8 @@ html[lang=ta] .menu-body nav b { font-size: min(3.8vw, 8.4dvh); }
 /* Hero */
 .hero-stage { position: relative; min-height: 100svh; display: grid; grid-template-rows: auto 1fr auto; padding: max(104px, 18.6svh) var(--side) 34px; overflow: clip; }
 .hero h1 { position: relative; z-index: 2; align-self: center; font-size: var(--h1); line-height: .86; font-weight: 600; letter-spacing: calc(-.055em * var(--track)); text-transform: uppercase; }
+/* These scripts stand taller, so on a short laptop screen the headline must leave room for the buttons. */
+@media (min-width: 761px) { html:not([lang=en]) .hero h1 { font-size: min(var(--h1), 14svh); } }
 .line { display: block; }
 .line > span { display: block; }
 .line:nth-of-type(3) { padding-left: 8.8vw; }
@@ -86,6 +88,18 @@ html[lang=ta] .menu-body nav b { font-size: min(3.8vw, 8.4dvh); }
 .eye.stop .dot { top: auto; bottom: 0; left: .1em; margin: 0; }
 .hero-foot { display: grid; grid-template-columns: minmax(0, 23.5rem) auto 1fr; gap: 20px clamp(28px, 5vw, 80px); align-items: end; }
 .hero-foot p { font-size: 1.125rem; line-height: 1.36; }
+.hero-ways { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 28px; }
+.film-open { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; font-size: .9375rem; font-weight: 500; }
+.film-open svg { width: 12px; height: 12px; flex: none; fill: currentColor; }
+.film-open span { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 6px; }
+.film-open:hover span { text-decoration-color: transparent; }
+.film-open small { font: 500 .8125rem/1 var(--mono); color: var(--soft); }
+.film { width: min(1240px, calc(100vw - 32px), calc((100dvh - 170px) * 16 / 9)); max-width: none; max-height: none; padding: 0 0 18px; border: 0; background: var(--paper); color: var(--ink); overscroll-behavior: contain; }
+.film::backdrop { background: rgb(11 11 11 / .72); }
+.film header { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 14px 18px; }
+.film h2 { font-size: 1.25rem; line-height: 1.2; letter-spacing: calc(-.03em * var(--track)); }
+.film video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: #111210; }
+.film p { padding: 14px 18px 0; }
 .hero-foot .label { justify-self: end; color: var(--soft); }
 .pill { display: inline-flex; align-items: center; justify-content: center; gap: 18px; min-height: 52px; padding: 8px 26px; border-radius: 99px; background: var(--ink); color: var(--paper); font-size: .9375rem; font-weight: 500; }
 
