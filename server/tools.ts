@@ -8,9 +8,9 @@ import { DEMANDS, DOCUMENTS, type Asset, type CaseState, type DemandKind, type D
 
 /**
  * oldFindings: demands answered in earlier turns. asked: how often this run was asked to improve a text that holds no wrong fact.
- * drafts: “fix” was sent back and must be fixed. “seen” was sent back and may be left out, once the agent has read why. “passed” is with the family.
+ * drafts: “fix” was sent back and must be fixed. “seen” was sent back and may be left out, once the agent has read why. “passed” is with the family. wrong: why each was sent back.
  */
-export interface ToolContext { state: CaseState; docs: Doc[]; today: string; language: string; oldFindings?: string[]; asked?: Record<string, number>; drafts?: Partial<Record<'letter' | 'question', 'fix' | 'seen' | 'passed'>> }
+export interface ToolContext { state: CaseState; docs: Doc[]; today: string; language: string; oldFindings?: string[]; asked?: Record<string, number>; drafts?: Partial<Record<'letter' | 'question', 'fix' | 'seen' | 'passed'>>; wrong?: Partial<Record<'letter' | 'question', string>> }
 export interface ToolResult { step: Omit<Step, 'id'>; output: unknown; image?: string; question?: Question; message?: FamilyMessage }
 
 const TEXT_FIELDS = ['deceasedName', 'claimantName', 'claimantRelation', 'bankName', 'branch'] as const;
@@ -249,7 +249,7 @@ const HANDLERS: Record<string, (a: Record<string, unknown>, c: ToolContext) => {
 
   tell_family(a, c) {
     const open = (['letter', 'question'] as const).find(w => c.drafts?.[w] === 'fix' || c.drafts?.[w] === 'seen');
-    if (open) return { title: 'Held the summary back', result: `The ${open} was sent back, so the summary has to wait.`, output: { accepted: false, problems: [`The ${open} was sent back, so there is no ${open} yet. Fix what was listed and send it again. Then call tell_family, and only speak of what was accepted.`] }, rejected: true };
+    if (open) return { title: 'Held the summary back', result: `The ${open} was sent back, so the summary has to wait.`, output: { accepted: false, problems: [`The ${open} was sent back, so there is no ${open} yet. What was wrong: ${c.wrong?.[open] ?? 'see above'} Fix that and call ${open === 'letter' ? 'draft_letter' : 'ask_family'} again, or ask the family for what is missing. Then call tell_family, and only speak of what was accepted.`] }, rejected: true };
     const message = { headline: text(a.headline, 'headline'), body: text(a.body, 'body', 2_000), nextStep: text(a.nextStep, 'nextStep', 1_000), language: c.language };
     const problems = forFamily([message.headline, message.body, message.nextStep].join('\n'), c);
     if (problems.length) return { title: 'Rechecked the summary', result: problems.join(' '), output: { accepted: false, problems }, rejected: true };
@@ -258,8 +258,11 @@ const HANDLERS: Record<string, (a: Record<string, unknown>, c: ToolContext) => {
 };
 
 /** Keeps track of a letter or question that was sent back, so the family is not told that it is ready. One that passed stays theirs. */
-function settle(name: string, c: ToolContext, accepted: boolean, notNow = false) {
+function settle(name: string, c: ToolContext, accepted: boolean, notNow = false, wrong = '') {
   const what = name === 'draft_letter' ? 'letter' : name === 'ask_family' ? 'question' : null;
+  if (what) c.wrong = { ...c.wrong, [what]: wrong };
+  // A letter can wait for the family's answer.
+  if (what === 'question' && accepted && c.drafts?.letter === 'fix') c.drafts = { ...c.drafts, letter: 'seen' };
   if (what && c.drafts?.[what] !== 'passed') c.drafts = { ...c.drafts, [what]: accepted ? 'passed' : notNow || what === 'question' ? 'seen' : 'fix' };
 }
 
@@ -270,11 +273,11 @@ export function runTool(name: string, args: unknown, c: ToolContext): ToolResult
     const handler = Object.hasOwn(HANDLERS, name) ? HANDLERS[name] : undefined;
     if (!handler) throw new Error(`There is no tool called ${name}.`);
     const { title, result, output, rejected, notNow, ...extra } = handler(a, c);
-    settle(name, c, !rejected, notNow);
+    settle(name, c, !rejected, notNow, result);
     return { step: { tool: name, title, why: reason, result, status: rejected ? 'rejected' : 'ok' }, output, ...extra };
   } catch (e) {
     const message = (e as Error).message;
-    settle(name, c, false);
+    settle(name, c, false, false, message);
     return { step: { tool: name, title: name === 'read_document' ? `Tried to read ${titleOf(c, a.docId)}` : 'Tried a step that did not work', why: reason, result: message, status: 'rejected' }, output: { error: message } };
   }
 }

@@ -118,7 +118,7 @@ export function checkText(words: string, facts: Facts, docs: Doc[], today: strin
 
   // Banks mask account numbers, as in XXXX XXXX 1234. That is not a blank to fill in.
   const unmasked = facts.assets.reduce((t, a) => /\d/.test(a.number ?? '') ? t.replaceAll(a.number!, ' ') : t, text);
-  if (/\[[^\]]*\]|_{3,}|\bXX+\b/.test(unmasked)) problems.push('There is an unfilled placeholder.');
+  if (/\[[^\]]*\]|_{3,}|\bXX+\b/.test(unmasked)) problems.push('There is an unfilled placeholder. Leave the blank out. An account can be named without its number.');
   return problems;
 }
 
