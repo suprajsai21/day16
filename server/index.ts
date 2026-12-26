@@ -39,6 +39,8 @@ app.post('/api/run', bodyLimit({ maxSize: 8 * 1024 * 1024, onError: c => c.json(
   });
 });
 
+// Without this, a returning visitor can be shown an old saved page after an update.
+app.use('/*', async (c, next) => { await next(); if (c.res.headers.get('content-type')?.startsWith('text/html')) c.header('Cache-Control', 'no-cache'); });
 app.use('/*', serveStatic({ root: './dist' }));
 app.get('*', c => { try { return c.html(readFileSync('./dist/index.html', 'utf8')); } catch { return c.text('Run "npm run build" first.', 500); } });
 
