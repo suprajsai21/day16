@@ -1,5 +1,5 @@
 import { addDays, isIsoDate, longDate } from './dates.ts';
-import { bankRateOn, clock } from './engine.ts';
+import { bankRateOn, caseParas, clock } from './engine.ts';
 import { answerIn } from './extras.ts';
 import { answersReceived, even, plain, saysReceivedIn } from './languages.ts';
 import { LOCKER_PER_DAY, RULES, THRESHOLD } from './rules.ts';
@@ -36,10 +36,11 @@ const MONEY = new RegExp(`(?:(₹|\\bRs\\.?|\\bINR|\\bRupees?)\\s*|(?<![\\w.,]))
 /** Finds amounts, with or without a currency sign. A bare number counts when it is grouped like 8,40,000 or uses lakh or crore. */
 function amountsIn(text: string) {
   return [...text.matchAll(MONEY)].flatMap(m => {
-    const before = text.slice(0, m.index), after = text.slice(m.index + m[0].length);
+    // Only the last few words matter, and a short look back can't be stalled by a hostile paper.
+    const before = text.slice(Math.max(0, m.index - 100), m.index), after = text.slice(m.index + m[0].length);
     const bare = !m[1] && !m[3];
     if (bare && !/^\d{1,3}(?:,\d{2,3})+/.test(m[2]!) && !/lakh|lac|crore/i.test(m[2]!)) return [];
-    if (bare && /\bpara(?:graph)?s?\.?\s+(?:[\d,\s&]|and)*$/i.test(before)) return [];
+    if (bare && /\bpara(?:graph)?s?\.?\s(?:[\d,\s&]|and)*$/i.test(before)) return [];
     const forDelay = /\b(?:interest|compensation)\s+(?:of|is|was|comes to|amounts to)\s*$/i.test(before) || /^\s*(?:(?:as|in|of|for)\s+)?(?:the\s+)?(?:interest|compensation|delay)\b/i.test(after);
     return [{ text: m[0].trim(), value: Math.round(valueOf(m[2]!)), forDelay }];
   });
@@ -77,7 +78,7 @@ function datesIn(text: string): { text: string; iso: string }[] {
     return iso ? [{ text: m[0], iso }] : [];
   });
 }
-export const parasIn = (text: string) => [...text.matchAll(/\bpara(?:graph)?s?\.?\s+(\d+(?:(?:\s*,\s*|\s+and\s+|\s*&\s*)\d+)*)/gi)].flatMap(m => m[1]!.match(/\d+/g)!);
+export const parasIn = (text: string) => [...text.matchAll(/\bpara(?:graph)?s?\.?\s+(\d+(?:(?:\s*,\s*(?:and\s+)?|\s+and\s+|\s*&\s*)\d+)*)/gi)].flatMap(m => m[1]!.match(/\d+/g)!);
 
 export function quoteIsIn(doc: Doc, quote: string): boolean {
   const has = (read: (s: string) => string) => squash(read(doc.text ?? '')).includes(squash(read(quote)));
@@ -115,6 +116,28 @@ export function checkText(words: string, facts: Facts, docs: Doc[], today: strin
 
   if (/\[[^\]]*\]|_{3,}|\bXX+\b/.test(text)) problems.push('There is an unfilled placeholder.');
   return problems;
+}
+
+const ABOUT_DELAY = /\b(?:days?|deadline|delay\w*|overdue|interest|compensation)\b/i;
+const ABOUT_PAPERS = /\b(?:succession|probate|indemnity|bonds?|suret(?:y|ies)|guarantors?|no[- ]objection|affidavits?|heirs?)\b/i;
+/** These also speak of days: the day the bank confirms the papers, and the accounts the 15 days leave out. */
+const EITHER = ['317', '282'];
+
+/** A rule number can be real and still be the wrong one. Lists those that do not back what the letter says in this case. */
+export function checkParas(kind: LetterKind, parts: string[], facts: Facts): string[] {
+  const { delay, other } = caseParas(facts), named = parts.flatMap(parasIn), problems = new Set<string>();
+  for (const p of named) if (RULES[p] && !delay.includes(p) && !other.includes(p)) problems.add(`Paragraph ${p} is not a rule for this case.`);
+  if (!delay.length) return [...problems];
+
+  const rules = `The rules for that are paragraphs ${delay.slice(0, -1).join(', ')} and ${delay.at(-1)}.`;
+  for (const sentence of parts.flatMap(p => p.split(/(?<=[.!?])\s+(?=\D)/))) {
+    const here = parasIn(sentence), late = ABOUT_DELAY.test(sentence);
+    if (!here.length || late === ABOUT_PAPERS.test(sentence) || here.some(p => EITHER.includes(p) || delay.includes(p) === late)) continue;
+    problems.add(late ? `Paragraph ${here[0]} is not about the 15 days or the delay. ${rules}` : `Paragraph ${here[0]} is about the 15 days and the delay, not about which papers the bank may ask for.`);
+  }
+  const needsRule = kind === 'complaint' || kind === 'shortfall' || kind === 'ombudsman';
+  if (needsRule && !problems.size && !named.some(p => delay.includes(p))) problems.add(`Name the rule the bank broke by being late. ${rules}`);
+  return [...problems];
 }
 
 /** Says why a kind of letter should not be sent now, or null if it is right to send. */

@@ -104,3 +104,15 @@ test('a backup without credit does not make a short failure look like a pause', 
   });
   assert.match(said, /code 408.*Try again/);
 });
+test('a run survives a refused conversation while the backup has no credit', async () => {
+  const old = { ...process.env }, asked: string[] = [], events: AgentEvent[] = [];
+  Object.assign(process.env, { ADAPTION_API_KEY: 'a-key', OPENROUTER_API_KEY: 'o-key' });
+  const bye = { id: 'b', type: 'function', function: { name: 'tell_family', arguments: JSON.stringify({ headline: 'Done', body: 'I read your note.', nextStep: 'Add the passbook.' }) } };
+  globalThis.fetch = async u => {
+    const host = new URL(String(u)).hostname; asked.push(host);
+    if (host === 'openrouter.ai') return reply(402, { error: { message: 'no credit' } });
+    return asked.filter(h => h !== 'openrouter.ai').length < 3 ? reply(400, { error: { message: 'bad request' } }) : reply(200, { choices: [{ message: { role: 'assistant', content: null, tool_calls: [bye] } }] });
+  };
+  try { await runAgent({ state: emptyCase(), docs: [], newDocIds: [], today: '2026-12-26', request: 'Help', language: 'English' }, openRouter(), e => events.push(e)); } finally { process.env = old; }
+  assert.equal(events.at(-1)!.type, 'done');
+});

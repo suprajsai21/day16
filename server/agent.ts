@@ -37,8 +37,9 @@ How you work
 - Finish with tell_family.
 
 Letters to the bank
-- English, first person as the claimant, firm and courteous. Write “I am the registered nominee”, never the claimant’s own name in the middle of a letter. Short paragraphs. State the fact, name the rule as "paragraph 286", say what you want done.
+- English, first person as the claimant, firm and courteous. Write “I am the registered nominee”, never the claimant’s own name in the middle of a letter. Short paragraphs. State the fact, name the rule by the paragraph number a check gave you for that exact point, say what you want done.
 - Refer to "the RBI (Commercial Banks – Responsible Business Conduct) Directions, 2025" once.
+- Once the 15 days have started, say when the bank had every document and which day is or was the last.
 - Write amounts like ₹8,40,000 and dates like 22 December 2026. Do not set response deadlines of your own. Do not threaten.
 - Interest is owed when the delay is the bank's fault. Say why it is, using the case's facts, and call it the minimum.
 - Money in an account the 15-day rules do not cover must not be counted in the claim.
@@ -57,7 +58,7 @@ function brief(req: RunRequest): string {
   const { facts, findings, letters } = req.state;
   return [
     `Today is ${longDate(req.today)} (${req.today}).`,
-    `Write everything the family reads (why, question, tell_family) in ${req.language}, using the digits 0-9. Letters stay in English.`,
+    `Write everything the family reads (why, question, tell_family) in ${req.language}${req.language === 'English' ? '' : ', in its own script, with English only for names such as SBI'}. Use the digits 0-9. Letters to the bank stay in English.`,
     `What the family asked: ${req.request}`,
     `Documents:\n${req.docs.map(d => `- ${d.id}: ${d.title} (from the ${d.from}${req.newDocIds.includes(d.id) ? ', NEW' : ', already read'})`).join('\n')}`,
     `Facts so far: ${JSON.stringify({ ...facts, sources: undefined, assets: facts.assets.map(a => ({ ...a, source: undefined })) })}`,
@@ -68,13 +69,21 @@ function brief(req: RunRequest): string {
 
 export async function runAgent(req: RunRequest, callModel: CallModel, emit: (e: AgentEvent) => void): Promise<void> {
   const ctx: ToolContext = { state: structuredClone(req.state), docs: req.docs, today: req.today, language: req.language };
-  const messages: ChatMessage[] = [{ role: 'system', content: SYSTEM }, { role: 'user', content: brief(req) }];
-  let n = 0, nudged = false;
+  const start = (): ChatMessage[] => [{ role: 'system', content: SYSTEM }, { role: 'user', content: brief({ ...req, state: ctx.state }) }];
+  const read = new Set<string>();
+  let messages = start(), n = 0, nudged = false, restarted = false;
 
   try {
     for (let turn = 0; turn < MAX_TURNS; turn++) {
       emit({ type: 'thinking' });
-      const reply = await callModel(messages, TOOLS);
+      let reply: AssistantMessage;
+      try { reply = await callModel(messages, TOOLS); } catch (e) {
+        // The AI service sometimes refuses a conversation it accepted a moment ago. What was found so far is saved in the case, so a new conversation can carry on from there, once.
+        if (restarted || !(e instanceof ModelError) || e.status !== 400) throw e;
+        console.error('[agent] starting a new conversation:', e.message);
+        restarted = true; messages = start();
+        continue;
+      }
       messages.push(reply);
       if (!reply.tool_calls?.length) {
         if (nudged) break;
@@ -90,8 +99,10 @@ export async function runAgent(req: RunRequest, callModel: CallModel, emit: (e: 
         const r = runTool(call.function.name, args, ctx);
         messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(r.output) });
         if (r.image) images.push({ type: 'image_url', image_url: { url: r.image } });
+        const paper = call.function.name === 'read_document' && r.step.status === 'ok' ? String((args as { docId: string }).docId) : '';
         if (r.message) { emit({ type: 'message', message: r.message }); finished = true; }
-        else emit({ type: 'step', step: { id: `s${n++}`, ...r.step }, state: structuredClone(ctx.state) });
+        else if (!read.has(paper)) emit({ type: 'step', step: { id: `s${n++}`, ...r.step }, state: structuredClone(ctx.state) });
+        if (paper) read.add(paper);
         if (r.question) emit({ type: 'question', question: r.question });
       }
       if (finished) return emit({ type: 'done', state: ctx.state });

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { answerText, aiNote } from '../shared/extras.ts';
 import { checkText, quoteIsIn, saysReceived, valueMatchesQuote } from '../shared/guard.ts';
+import { strayWords } from '../shared/languages.ts';
 import { emptyFacts, type Doc, type Facts } from '../shared/types.ts';
 
 // How families really write a date, an amount, or "the bank has my papers", in the five languages.
@@ -75,6 +76,16 @@ for (const bad of [
   '২৩ ডিসেম্বর ২০২৬-এর মধ্যে দেওয়ার কথা।', '৬ লাখ টাকা পাবেন।', '৯ দিন দেরি।', '১৮ শতাংশ সুদ।',
 ]) test(`rejects “${bad}”`, () => assert.equal(check(bad).length, 1));
 
+for (const [language, text, stray] of [
+  ['Tamil', 'வங்கி தாமதம் செய்தது. 因此 நான் demanding கடிதம் எழுதினேன்.', ['因此', 'demanding']], ['Tamil', 'பணம் வழங்காதため புகார்', ['வழங்காதため']], ['Hindi', 'बैंक ने ব্যাংক देर की', ['ব্যাংক']],
+  ['Hindi', 'आपका claim form तैयार है।', ['claim', 'form']], ['English', 'The bank is late. 因此 I wrote a letter.', ['因此']], ['English', 'The paper (因此) is odd.', ['因此']],
+  ['Hindi', 'RBI के नियम (paragraph 286) कहते हैं: paragraph 319 देखें।', []], ['Hindi', 'SBI ने “indemnity bond” और उत्तराधिकार प्रमाण पत्र (succession certificate) माँगा।', []], ['Bengali', 'State Bank of India কাগজ পেয়েছে।', []],
+  ['Telugu', 'cms.rbi.org.in లో లేదా crpc@rbi.org.in కు రాయండి.', []], ['English', 'The bank wrote “उत्तराधिकार प्रमाण पत्र” in its letter.', []], ['English', 'You can refuse this.', []],
+] as [string, string, string[]][]) test(`${stray.length ? `finds ${stray.join(', ')}` : 'finds nothing stray'} in ${language}: ${text}`, () => assert.deepEqual(strayWords(language, text), stray));
+test('a long text is not a short answer about the papers', () => {
+  assert.equal(saysReceived(answerText(asked, `${'a'.repeat(400)} 5 December 2026`)), false);
+  assert.equal(saysReceived(answerText(`${asked} ${'x'.repeat(1_200)}`, '5 December 2026')), false);
+});
 test('finds a quote however its letters and digits are encoded', () => {
   const doc: Doc = { id: 'd', title: 'Note', kind: 'text', from: 'family', text: 'बैंक को ५ दिसंबर २०२६ को सारे काग\u095b मिल गए' };
   assert.ok(quoteIsIn(doc, 'सारे काग\u091c\u093c मिल गए'));

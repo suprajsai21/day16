@@ -1,12 +1,13 @@
-import { clock, checkDemand, routeAssets } from '../shared/engine.ts';
+import { caseParas, clock, checkDemand, routeAssets } from '../shared/engine.ts';
 import { aiNote } from '../shared/extras.ts';
-import { checkLetterKind, checkText, onlyAmountLine, parasIn, quoteIsIn, repliesReceived, saysReceived, valueMatchesQuote } from '../shared/guard.ts';
+import { checkLetterKind, checkParas, checkText, onlyAmountLine, parasIn, quoteIsIn, repliesReceived, saysReceived, valueMatchesQuote } from '../shared/guard.ts';
 import { isIsoDate, longDate, rupees } from '../shared/dates.ts';
-import { isWrittenIn } from '../shared/languages.ts';
+import { hasUnrelated, isWrittenIn, strayWords } from '../shared/languages.ts';
 import { FORMS, OMBUDSMAN, RULES } from '../shared/rules.ts';
 import { DEMANDS, DOCUMENTS, type Asset, type CaseState, type DemandKind, type Doc, type FamilyMessage, type LetterKind, type Question, type Source, type Step } from '../shared/types.ts';
 
-export interface ToolContext { state: CaseState; docs: Doc[]; today: string; language: string }
+/** rewrites: how often this run was asked to replace a word from another language. */
+export interface ToolContext { state: CaseState; docs: Doc[]; today: string; language: string; rewrites?: number }
 export interface ToolResult { step: Omit<Step, 'id'>; output: unknown; image?: string; question?: Question; message?: FamilyMessage }
 
 const TEXT_FIELDS = ['deceasedName', 'claimantName', 'claimantRelation', 'bankName', 'branch'] as const;
@@ -23,16 +24,16 @@ const tool = (name: string, description: string, properties: Record<string, unkn
 
 export const TOOLS = [
   tool('read_document', 'Read one document in the case.', { why, docId: str }),
-  tool('record_facts', 'Save what the documents say. Every item needs an exact quote copied from its document. Items whose quote is not in the document are refused. Quote the line holding the value itself.', {
+  tool('record_facts', 'Save what the documents say, and leave out what they do not say. Every item needs an exact quote copied from its document. Items whose quote is not in the document are refused. Quote the line holding the value itself.', {
     why,
     facts: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['field', 'value', 'docId', 'quote'], properties: {
       field: { type: 'string', enum: FIELDS }, docId: str, quote: str,
       value: { type: 'string', description: 'Dates as YYYY-MM-DD. will, dispute and courtOrder as yes or no. bankType as commercial or cooperative. amountPaid as whole rupees. documentsReceivedOn is the day the bank received every required document, from the bank’s confirmation or from the family saying they handed everything in; leave it out if no date is given or a required paper is still missing. lockerDateOfferedOn is the date of the letter in which the bank offered an inventory appointment, not the appointment itself.' },
     } } },
-    assets: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['id', 'kind', 'label', 'number', 'balance', 'nomination', 'docId', 'quote'], properties: {
+    assets: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['id', 'kind', 'label', 'balance', 'nomination', 'docId', 'quote'], properties: {
       id: { type: 'string', description: 'Short id such as savings, fd, locker, ppf. Reuse it to update.' },
       kind: { type: 'string', enum: ['deposit', 'locker', 'govt_scheme'], description: 'govt_scheme is for PPF, SCSS and similar.' },
-      label: { type: 'string', description: 'For example Savings account' }, number: str,
+      label: { type: 'string', description: 'For example Savings account' }, number: { type: 'string', description: 'The account number. Leave it out if no document gives it.' },
       balance: { type: 'integer', description: 'Whole rupees. 0 for a locker.' },
       nomination: { type: 'string', enum: ['nominee', 'survivorship', 'none', 'unknown'] }, nomineeName: str, docId: str,
       quote: { type: 'string', description: 'The line with the balance. For a locker, the line with its number.' },
@@ -57,12 +58,29 @@ export const TOOLS = [
 
 const titleOf = (c: ToolContext, id: unknown) => c.docs.find(d => d.id === id)?.title ?? 'a document';
 const arr = (v: unknown): Record<string, unknown>[] => { if (!Array.isArray(v)) throw new Error('Expected a list.'); return v as Record<string, unknown>[]; };
-const text = (v: unknown, name: string) => { if (typeof v !== 'string' || !v.trim()) throw new Error(`${name} must be text.`); return v.trim(); };
+/** The limits match the ones for a saved case, so nothing the agent saves can make the case unusable later. */
+const text = (v: unknown, name: string, max = 300) => {
+  if (typeof v !== 'string' || !v.trim()) throw new Error(`${name} must be text.`);
+  if (v.trim().length > max) throw new Error(`${name} is too long. Keep it under ${max} characters.`);
+  return v.trim();
+};
+
+const NO_VALUE = /^(?:null|nil|undefined|unspecified|unknown(?: .*)?|n\/?a|not (?:given|known|stated|provided|mentioned|specified|available|applicable|recorded|found))?$/i;
+const WHO = 'claimant|nominee|applicant|customer|user|family';
+const NOT_A_NAME = new RegExp(`^(?:(?:my|his|her|our|their|the|a|late|(?:${WHO})['’]?s?) )*(?:father|mother|dad|mum|mom|papa|mummy|husband|wife|spouse|son|daughter|brother|sister|parent|uncle|aunt|grandfather|grandmother|deceased|account ?holder|self|me|i|you|${WHO})(?: of (?:the )?(?:${WHO}))?$`, 'i');
+/** Whether a model filled a gap with a word such as “unknown”, or with “Father” where a name goes. It would be printed on the claim form. */
+function isGap(field: string, value: unknown): boolean {
+  const v = String(value ?? '').slice(0, 100).replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{M}\p{N}]+$/gu, '');
+  if (NO_VALUE.test(v)) return true;
+  if (/Name$/.test(field) && field !== 'bankName') return NOT_A_NAME.test(v) || /^none$/i.test(v);
+  if (field === 'claimantRelation') return /^(?:(?:the|a|registered) )*(?:none|self|claimant|nominee|applicant|customer)$/i.test(v);
+  return ['bankName', 'branch', 'number'].includes(field) && /^none$/i.test(v);
+}
 
 function sourceFor(c: ToolContext, docId: unknown, quote: unknown): Source {
   const doc = c.docs.find(d => d.id === docId);
   if (!doc) throw new Error(`There is no document ${String(docId)}.`);
-  const q = text(quote, 'quote');
+  const q = text(quote, 'quote', 2_000);
   if (doc.kind === 'text' && !quoteIsIn(doc, q)) throw new Error(`“${q}” is not in ${doc.title}. Copy the words exactly.`);
   return { docId: doc.id, quote: q, checked: doc.kind === 'text' };
 }
@@ -104,13 +122,20 @@ function makeAsset(a: Record<string, unknown>, source: Source, c: ToolContext): 
     if (!line) throw new Error(`The quote for ${String(a.label)} does not contain ${rupees(balance)}.`);
     source = { ...source, quote: line };
   }
-  const nominee = typeof a.nomineeName === 'string' && a.nomineeName ? { nomineeName: a.nomineeName } : {};
-  const number = typeof a.number === 'string' && a.number ? { number: a.number } : {};
-  return { id: text(a.id, 'id'), kind, label: text(a.label, 'label'), balance: kind === 'locker' ? 0 : balance, nomination, source, ...number, ...nominee };
+  const nominee = typeof a.nomineeName === 'string' && !isGap('nomineeName', a.nomineeName) ? { nomineeName: a.nomineeName.slice(0, 300) } : {};
+  const number = typeof a.number === 'string' && !isGap('number', a.number) ? { number: a.number.slice(0, 100) } : {};
+  return { id: text(a.id, 'id', 100), kind, label: text(a.label, 'label'), balance: kind === 'locker' ? 0 : balance, nomination, source, ...number, ...nominee };
 }
 
+/** Sends a text back for a word from another language, twice at most. After that the family gets their answer with the word in it. */
+function strayIn(language: string, words: string, c: ToolContext): string[] {
+  const stray = strayWords(language, words), before = c.rewrites ?? 0;
+  if (!stray.length || before >= 2) return [];
+  c.rewrites = before + 1;
+  return [`These words are not ${language}: ${stray.slice(0, 8).map(w => `“${w}”`).join(', ')}. Write them in ${language}.`];
+}
 /** What the family reads must be in the language they chose, and must not hold a figure from nowhere. */
-const forFamily = (words: string, c: ToolContext) => [...(isWrittenIn(c.language, words) ? [] : [`Write this in ${c.language}, in its own script.`]), ...checkText(words, c.state.facts, c.docs, c.today)];
+const forFamily = (words: string, c: ToolContext) => [...(isWrittenIn(c.language, words) ? strayIn(c.language, words, c) : [`Write this in ${c.language}, in its own script.`]), ...checkText(words, c.state.facts, c.docs, c.today)];
 
 let counter = 0;
 const newId = (p: string) => `${p}-${Date.now().toString(36)}-${(counter++).toString(36)}`;
@@ -130,6 +155,7 @@ const HANDLERS: Record<string, (a: Record<string, unknown>, c: ToolContext) => {
     const facts = arr(a.facts), assets = arr(a.assets);
     const refused: string[] = [], saved: string[] = [];
     for (const f of facts) {
+      if (isGap(String(f.field), f.value)) continue;
       try { setFact(c, text(f.field, 'field'), text(f.value, 'value'), sourceFor(c, f.docId, f.quote)); saved.push(String(f.field)); }
       catch (e) { refused.push((e as Error).message); }
     }
@@ -137,15 +163,17 @@ const HANDLERS: Record<string, (a: Record<string, unknown>, c: ToolContext) => {
       try {
         const asset = makeAsset(x, sourceFor(c, x.docId, x.quote), c);
         const at = c.state.facts.assets.findIndex(o => o.id === asset.id || (o.kind === asset.kind && !!o.number && o.number === asset.number));
-        if (at >= 0) c.state.facts.assets[at] = { ...asset, id: c.state.facts.assets[at]!.id }; else c.state.facts.assets.push(asset);
+        if (at < 0 && c.state.facts.assets.length >= 20) throw new Error('A case can hold up to 20 accounts.');
+        const old = c.state.facts.assets[at];
+        if (old) c.state.facts.assets[at] = { ...old, ...asset, id: old.id }; else c.state.facts.assets.push(asset);
         saved.push(asset.label);
       } catch (e) { refused.push((e as Error).message); }
     }
     const n = saved.length;
     const fromPhoto = [...facts, ...assets].some(x => c.docs.find(d => d.id === (x as { docId?: string }).docId)?.kind === 'image');
     return {
-      title: n ? `Noted ${n} ${n === 1 ? 'fact' : 'facts'}, each with its source` : 'Tried to note facts',
-      result: refused.length ? `Refused: ${refused.join(' ')}` : fromPhoto ? 'Some of these were read from a photo, so please check them yourself. Quotes from typed papers were found in the text.' : 'Every quote was found in its document', output: { saved, refused }, rejected: refused.length > 0,
+      title: n ? `Noted ${n} ${n === 1 ? 'fact' : 'facts'}, each with its source` : refused.length ? 'Tried to note facts' : 'Looked for facts to note',
+      result: refused.length ? `Refused: ${refused.join(' ')}` : fromPhoto ? 'Some of these were read from a photo, so please check them yourself. Quotes from typed papers were found in the text.' : n ? 'Every quote was found in its document' : 'Nothing new was found', output: { saved, refused }, rejected: refused.length > 0,
     };
   },
 
@@ -181,7 +209,7 @@ const HANDLERS: Record<string, (a: Record<string, unknown>, c: ToolContext) => {
       : k.status === 'paid_short' ? `The bank has paid, but left out ${rupees(k.stillOwed)} for being late.`
       : `The limit was ${longDate(k.deadline!)}. The bank owes ${rupees(k.stillOwed)} for the delay so far.`;
     const open = [c.state.facts.assets.some(x => x.kind === 'deposit') && !c.state.facts.depositsPaidOn && 'No deposit payment is recorded (depositsPaidOn).', c.state.facts.assets.some(x => x.kind === 'locker') && !c.state.facts.lockerDateOfferedOn && 'No locker appointment letter is recorded (lockerDateOfferedOn).'].filter(Boolean);
-    return { title: 'Checked the 15-day clock', result, output: { ...k, today: c.today, still_open: open, notes: { interest: 'Payable when the delay is the bank’s fault. This is the minimum rate.', unknownRate: k.interest === null ? 'The Bank Rate for that date is not in our table. Do not state an interest amount.' : undefined, ombudsman: OMBUDSMAN } } };
+    return { title: 'Checked the 15-day clock', result, output: { ...k, today: c.today, still_open: open, rules: caseParas(c.state.facts).delay.map(p => ({ paragraph: p, says: RULES[p] })), notes: { interest: 'Payable when the delay is the bank’s fault. This is the minimum rate.', unknownRate: k.interest === null ? 'The Bank Rate for that date is not in our table. Do not state an interest amount.' : undefined, ombudsman: OMBUDSMAN } } };
   },
 
   draft_letter(a, c) {
@@ -189,11 +217,11 @@ const HANDLERS: Record<string, (a: Record<string, unknown>, c: ToolContext) => {
     if (!(kind in LETTERS)) throw new Error('Unknown kind of letter.');
     const subject = text(a.subject, 'subject');
     if (!Array.isArray(a.paragraphs)) throw new Error('paragraphs must be a list.');
-    const paragraphs = a.paragraphs.map(p => text(p, 'Each paragraph'));
+    const paragraphs = a.paragraphs.map(p => text(p, 'Each paragraph', 3_000));
     const title = `Drafted the ${LETTERS[kind]}`;
     const wrongTime = checkLetterKind(kind, c.state.facts, c.today);
     const full = [subject, ...paragraphs].join('\n');
-    const problems = [...(wrongTime ? [wrongTime] : []), ...(paragraphs.length < 2 || paragraphs.length > 7 ? ['Use 2 to 6 paragraphs.'] : []), ...checkText(full, c.state.facts, c.docs, c.today)];
+    const problems = [...(wrongTime ? [wrongTime] : []), ...(paragraphs.length < 2 || paragraphs.length > 7 ? ['Use 2 to 6 paragraphs.'] : []), ...strayIn('English', full, c), ...checkText(full, c.state.facts, c.docs, c.today), ...(wrongTime ? [] : checkParas(kind, [subject, ...paragraphs], c.state.facts))];
     if (problems.length) return { title: `${title}, then sent it back`, result: problems.join(' '), output: { accepted: false, problems }, rejected: true };
     const letter = { id: newId('letter'), kind, date: c.today, subject, paragraphs, paras: [...new Set(parasIn(full))], status: 'waiting' as const };
     c.state.letters = [...c.state.letters.filter(l => !(l.kind === kind && l.status === 'waiting')), letter];
@@ -201,14 +229,14 @@ const HANDLERS: Record<string, (a: Record<string, unknown>, c: ToolContext) => {
   },
 
   ask_family(a, c) {
-    const question = { id: newId('question'), text: text(a.question, 'question'), why: typeof a.why === 'string' ? a.why : '' };
-    const problems = forFamily(question.text, c);
+    const question = { id: newId('question'), text: text(a.question, 'question', 1_000), why: typeof a.why === 'string' ? a.why : '' };
+    const problems = forFamily(`${question.text}\n${question.why}`, c);
     if (problems.length) return { title: 'Rechecked the question', result: problems.join(' '), output: { asked: false, problems }, rejected: true };
     return { title: 'Has a question for you', result: question.text, output: { asked: true, next: 'Now call tell_family.' }, question };
   },
 
   tell_family(a, c) {
-    const message = { headline: text(a.headline, 'headline'), body: text(a.body, 'body'), nextStep: text(a.nextStep, 'nextStep'), language: c.language };
+    const message = { headline: text(a.headline, 'headline'), body: text(a.body, 'body', 2_000), nextStep: text(a.nextStep, 'nextStep', 1_000), language: c.language };
     const problems = forFamily([message.headline, message.body, message.nextStep].join('\n'), c);
     if (problems.length) return { title: 'Rechecked the summary', result: problems.join(' '), output: { accepted: false, problems }, rejected: true };
     return { title: 'Summed up', result: message.headline, output: { accepted: true }, message };
@@ -217,7 +245,7 @@ const HANDLERS: Record<string, (a: Record<string, unknown>, c: ToolContext) => {
 
 export function runTool(name: string, args: unknown, c: ToolContext): ToolResult {
   const a = (args && typeof args === 'object' ? args : {}) as Record<string, unknown>;
-  const reason = typeof a.why === 'string' ? a.why : '';
+  const reason = typeof a.why === 'string' && !hasUnrelated(a.why) ? a.why : '';
   try {
     const handler = Object.hasOwn(HANDLERS, name) ? HANDLERS[name] : undefined;
     if (!handler) throw new Error(`There is no tool called ${name}.`);

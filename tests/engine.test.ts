@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { routeAssets, checkDemand, clock } from '../shared/engine.ts';
+import { caseParas, routeAssets, checkDemand, clock } from '../shared/engine.ts';
 import { emptyFacts, type Facts, type Asset } from '../shared/types.ts';
 
 const savings = (over: Partial<Asset> = {}): Asset => ({ id: 'sb', kind: 'deposit', label: 'Savings account', balance: 215400, nomination: 'nominee', ...over });
@@ -33,6 +33,13 @@ test('no nominee and above 15 lakh in total uses the higher-value route', () => 
 test('nominated money does not push other accounts over the threshold', () => {
   const f = facts([savings({ balance: 2_000_000 }), savings({ id: 'fd', nomination: 'none', balance: 700_000 })], { will: 'no', dispute: 'no' });
   assert.equal(routeAssets(f)[1]!.route, 'simplified');
+});
+
+test('lists the paragraphs that apply in a case', () => {
+  assert.deepEqual(caseParas(facts([savings()])), { delay: ['319', '321'], other: ['284', '286', '317'] });
+  assert.deepEqual(caseParas(facts([locker()])), { delay: ['320', '322'], other: ['303', '306', '317'] });
+  assert.deepEqual(caseParas(facts([savings({ kind: 'govt_scheme', label: 'PPF' })])), { delay: [], other: ['282'] });
+  assert.deepEqual(caseParas(facts([savings({ nomination: 'unknown' })])), { delay: ['319', '321'], other: [] });
 });
 
 test('PPF and SCSS are outside these rules', () => {
