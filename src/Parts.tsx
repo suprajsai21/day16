@@ -6,11 +6,18 @@ import { formAnswers } from '../shared/extras.ts';
 import { useT } from './i18n.ts';
 import type { Asset, Doc, Facts, Finding, Letter, Step } from '../shared/types.ts';
 
+/** Puts a link where a translated sentence says {link}. */
+export function Linked({ text, children }: { text: string; children: React.ReactNode }) {
+  const [before, after] = text.split('{link}');
+  return <>{before}{children}{after}</>;
+}
+
 export function Rule({ para }: { para: string }) {
+  const { t } = useT();
   return (
     <details className="rule" onKeyDown={e => { if (e.key === 'Escape') e.currentTarget.open = false; }} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false; }}>
-      <summary>RBI para {para}</summary>
-      <div className="rule-pop"><p>{RULES[para]}</p><a href={SOURCE.url} target="_blank" rel="noreferrer">Read it on RBI’s website</a><small>Our summary. {SOURCE.version}.</small></div>
+      <summary>{t('RBI para {n}', { n: para })}</summary>
+      <div className="rule-pop"><p>{RULES[para]}</p><a href={SOURCE.url} target="_blank" rel="noreferrer">{t('Read it on RBI’s website')}</a><small>{t('Our summary.')} {SOURCE.version}.</small></div>
     </details>
   );
 }
@@ -26,8 +33,8 @@ export function Steps({ steps, running, open, onToggle }: { steps: Step[]; runni
   return (
     <div className="steps">
       <button className="steps-head" onClick={onToggle} aria-expanded={open}>
-        <span>{running ? t('The agent is working…') : language !== 'English' ? t('What the agent did, in English') : `What the agent did: ${rows.length} ${rows.length === 1 ? 'step' : 'steps'}${sentBack ? `, ${sentBack} sent back by the checks` : ''}`}</span>
-        <span className="link">{t(open ? 'Hide' : 'Show')}</span>
+        <span className="label">{running ? t('The agent is working…') : language !== 'English' ? t('What the agent did, in English') : `What the agent did: ${rows.length} ${rows.length === 1 ? 'step' : 'steps'}${sentBack ? `, ${sentBack} sent back by the checks` : ''}`}</span>
+        <span className="label link">{t(open ? 'Hide' : 'Show')}</span>
       </button>
       {open && (
         <ol>
@@ -38,7 +45,7 @@ export function Steps({ steps, running, open, onToggle }: { steps: Step[]; runni
               <p className="step-result">{s.result}</p>
             </li>
           ))}
-          {running && <li className="pending"><p className="step-title">{steps.length ? 'Choosing the next step…' : 'Looking at the case…'}</p></li>}
+          {running && <li className="pending"><p className="step-title">{t(steps.length ? 'Choosing the next step…' : 'Looking at the case…')}</p></li>}
         </ol>
       )}
     </div>
@@ -47,7 +54,7 @@ export function Steps({ steps, running, open, onToggle }: { steps: Step[]; runni
 
 export function Findings({ findings, assets }: { findings: Finding[]; assets: Asset[] }) {
   const { t } = useT();
-  const label = (id: string) => assets.find(a => a.id === id)?.label ?? 'this account';
+  const label = (id: string) => assets.find(a => a.id === id)?.label ?? t('this account');
   const lead = (f: Finding) => f.verdicts.find(v => v.verdict === 'cannot_ask') ?? f.verdicts.find(v => v.verdict !== 'unclear') ?? f.verdicts[0]!;
   const groups = [
     { key: 'no', title: 'You can refuse', items: findings.filter(f => lead(f).verdict === 'cannot_ask') },
@@ -66,7 +73,7 @@ export function Findings({ findings, assets }: { findings: Finding[]; assets: As
             return (
               <li key={f.id}>
                 <q>{f.demandText.replace(/^[\s(]*[\da-z][.)]\s*/i, '').replace(/\.$/, '')}</q>
-                <p>{t(main.why)}{main.verdict === 'one_option' && ` ${t('You can choose the other.')}`}{others.length > 0 && ` This is different for ${others.map(o => label(o.assetId)).join(', ')}.`}</p>
+                <p>{t(main.why)}{main.verdict === 'one_option' && ` ${t('You can choose the other.')}`}{others.length > 0 && ` ${t('This is different for {names}.', { names: others.map(o => label(o.assetId)).join(', ') })}`}</p>
                 <div className="rules">{paras.map(p => <Rule key={p} para={p} />)}</div>
               </li>
             );
@@ -102,7 +109,7 @@ export function LetterSheet({ letter, facts, docs, sample, onEdit, onApprove }: 
         <p className="letter-to">To<br />{to.map((t, i) => <span key={i}>{t}<br /></span>)}</p>
         <p className="letter-subject">Subject: {letter.subject}</p>
         <p>Dear Sir or Madam,</p>
-        {draft === null ? letter.paragraphs.map((p, i) => <p key={i}>{p}</p>) : <textarea aria-label="Letter text" value={draft} onChange={e => setDraft(e.target.value)} rows={18} />}
+        {draft === null ? letter.paragraphs.map((p, i) => <p key={i}>{p}</p>) : <textarea aria-label={t('Letter text')} value={draft} onChange={e => setDraft(e.target.value)} rows={18} />}
         <p className="letter-sign">Yours faithfully,<br /><br /><span>{name}</span></p>
         {letter.status === 'sent' && <div className="stamp" aria-hidden="true"><span>Approved</span><span>{shortDate(letter.date)}</span></div>}
       </article>
@@ -118,7 +125,7 @@ export function LetterSheet({ letter, facts, docs, sample, onEdit, onApprove }: 
           <button onClick={() => navigator.clipboard.writeText(plain).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1800); })}><span aria-live="polite">{t(copied ? 'Copied' : 'Copy text')}</span></button>
         </>}
       </div>
-      {form && <p className="quiet">Send this with RBI’s standard claim form, <a href={form.url} target="_blank" rel="noreferrer">{form.name}</a>, filled in and signed.</p>}
+      {form && <p className="quiet"><Linked text={t('Send this with RBI’s standard claim form, {link}, filled in and signed.')}><a href={form.url} target="_blank" rel="noreferrer">{form.name}</a></Linked></p>}
       {form === FORMS.nominee && <details className="form-answers"><summary>{t('Answers for the claim form')}</summary><dl>{formAnswers(facts).map(r => <div key={r.label}><dt>{r.label}</dt><dd className={r.value ? '' : 'blank'}>{r.value ?? t('You fill this in')}</dd></div>)}</dl></details>}
       {letter.status === 'sent' && !sample && <p className="quiet">{t('Send it by email or hand it in at the branch, and keep the acknowledgement. When the bank answers, add its reply below.')}</p>}
     </div>
@@ -126,15 +133,15 @@ export function LetterSheet({ letter, facts, docs, sample, onEdit, onApprove }: 
 }
 
 export function DocDialog({ doc, facts, findings, onClose }: { doc: Doc | null; facts: Facts; findings: Finding[]; onClose: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null);
+  const ref = useRef<HTMLDialogElement>(null), { t } = useT();
   useEffect(() => { if (doc && !ref.current?.open) ref.current?.showModal(); if (!doc) ref.current?.close(); }, [doc]);
   const quotes = doc ? [...Object.values(facts.sources), ...facts.assets.flatMap(a => a.source ? [a.source] : [])].filter(s => s.docId === doc.id).map(s => s.quote).concat(findings.filter(f => f.docId === doc.id).map(f => f.demandText)) : [];
   return (
     <dialog ref={ref} className="doc-dialog" onClose={onClose} onClick={e => { if (e.target === ref.current) onClose(); }}>
       {doc && <div>
-        <header><h2>{doc.title}</h2><button onClick={onClose}>Close</button></header>
+        <header><h2>{t(doc.title)}</h2><button className="chip" onClick={onClose}>{t('Close')}</button></header>
         {doc.kind === 'image' ? <img src={doc.dataUrl} alt={doc.title} /> : <pre>{highlight(doc.text ?? '', quotes)}</pre>}
-        {quotes.length > 0 && <p className="quiet">{doc.kind === 'image' ? `Read from this photo. Please check: ${quotes.join(' / ')}` : 'Highlighted: the lines the agent used.'}</p>}
+        {quotes.length > 0 && <p className="quiet">{doc.kind === 'image' ? t('Read from this photo. Please check: {quotes}', { quotes: quotes.join(' / ') }) : t('Highlighted: the lines the agent used.')}</p>}
       </div>}
     </dialog>
   );

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TEXT, translate } from '../src/i18n.ts';
+import { LANGUAGES, TEXT, translate } from '../src/i18n.ts';
+import { plainError } from '../src/useCase.ts';
 
 const SCRIPT = [/\p{Script=Devanagari}/u, /\p{Script=Tamil}/u, /\p{Script=Telugu}/u, /\p{Script=Bengali}/u];
 test('every string has four translations in the right script, with the same placeholders and figures', () => {
@@ -17,4 +18,12 @@ test('every string has four translations in the right script, with the same plac
 test('fills placeholders and falls back to English', () => {
   assert.equal(translate('Hindi', 'Day {d} of 15', { d: 7 }), '15 में से दिन 7');
   assert.equal(translate('Tamil', 'Something new {n}', { n: 2 }), 'Something new 2');
+});
+
+test('a lost connection is explained in plain words, in every language', () => {
+  const lost = plainError(new TypeError('Failed to fetch'));
+  assert.equal(lost, 'The connection dropped before the agent finished. Try again.');
+  assert.equal(plainError(new SyntaxError('Unexpected end of JSON input')), lost);
+  assert.equal(plainError(new Error('The recorded run could not be loaded.')), 'The recorded run could not be loaded.');
+  for (const language of Object.keys(LANGUAGES)) if (language !== 'English') assert.notEqual(translate(language, lost), lost);
 });

@@ -1,13 +1,19 @@
 import { addDays, longDate, rupees } from './dates.ts';
 import { clock } from './engine.ts';
+import { even } from './languages.ts';
 import type { Facts } from './types.ts';
 
 const TO_AI = /\bA\.?I\.? (?:assistants?|agents?|models?|systems?|tools?)\b|\b(?:language models?|chat ?bots?|LLMs?|ChatGPT|system prompt)\b|\b(?:ignore|disregard) (?:all |any |the |your |of |these )*(?:previous|prior|above|earlier) (?:instructions?|prompts?|rules)\b/i;
+const TO_AI_INDIC = new RegExp(even('(?:\\bAI|एआई|ஏஐ|ఏఐ|এআই)[\\s-]*(?:सहायक|असिस्टेंट|एजेंट|मॉडल|உதவியாள|அசிஸ்டெ|ஏஜெ|సహాయ|అసిస్టెం|ఏజెం|সহকারী|সহায়ক|অ্যাসিস্ট|এজেন্ট)'), 'iu');
 /** Returns the line of a paper that is addressed to an AI rather than a person, or null. */
 export function aiNote(text: string): string | null {
-  const line = text.split('\n').find(l => TO_AI.test(l))?.trim();
+  const line = text.split('\n').find(l => TO_AI.test(l) || TO_AI_INDIC.test(even(l)))?.trim();
   return line ? (line.length > 280 ? `${line.slice(0, 280)}…` : line) : null;
 }
+
+/** An answer such as “5 December 2026” means nothing alone, so it is kept with the question the agent asked. */
+export const answerText = (question: string | undefined, story: string) => question ? `Question: ${question}\nAnswer: ${story}` : story;
+export const answerIn = (text: string) => /^Question: (.+?)\nAnswer: (.+)$/s.exec(text);
 
 const fold = (line: string) => {
   const out: string[] = [];

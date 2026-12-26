@@ -10,6 +10,10 @@ const starts = [
   'The bank received everything on 5 December 2026 and has not paid.',
   'I submitted all documents on 5 December 2026 but they haven’t replied',
   'All documents received on 5 December 2026.',
+  'The bank got all his papers on 5 December',
+  'They have had all of her original documents since 5 December',
+  'I submitted everything 20 days ago',
+  'I gave them the claim form and the other two papers on 5 December',
 ];
 const doesNot = [
   'The bank hasn’t received my documents as of 5 December 2026',

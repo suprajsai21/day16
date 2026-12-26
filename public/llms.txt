@@ -1,0 +1,19 @@
+# Day 16
+
+> An AI agent that holds Indian commercial banks to RBI's 15-day rule when a customer has died. It reads the family's papers, checks each thing the bank asks for, counts the 15 days, and works out what the bank owes if it is late.
+
+The language model chooses the next step and writes the words. Plain code decides rights, dates and money. The family approves every letter and sends it themselves. This is information, not legal advice.
+
+## Rules it uses
+
+RBI (Commercial Banks – Responsible Business Conduct) Directions, 2025:
+
+- Paragraph 286: with a registered nominee, the bank must not insist on a succession certificate, a bond or guarantors, whatever the amount.
+- Paragraph 319: the bank must settle a deposit claim within 15 calendar days of having every document.
+- Paragraph 321: for a delay it caused, the bank owes interest of at least the Bank Rate plus 4%.
+- Paragraph 322: for a locker, it owes ₹5,000 for each day of delay.
+
+## Links
+
+- [Open the app](https://day16-9h92.onrender.com/): three sample cases, or start your own
+- [Source code and README](https://github.com/suprajsai21/day16)
