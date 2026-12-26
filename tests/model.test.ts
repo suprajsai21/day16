@@ -16,13 +16,12 @@ async function errorFrom(status: number) {
   return last.type === 'error' ? last.message : '';
 }
 
-for (const status of [402, 403]) test(`says live runs are paused when the AI account refuses (${status})`, async () => {
+for (const status of [401, 402, 403]) test(`says live runs are paused when the AI account refuses (${status})`, async () => {
   const message = await errorFrom(status);
   assert.match(message, /paused/);
   assert.match(message, new RegExp(`code ${status}`));
   assert.doesNotMatch(message, /private/);
 });
-test('names the code for a rejected key', async () => { assert.match(await errorFrom(401), /code 401/); });
 test('tries again when the network drops', async () => {
   let calls = 0;
   globalThis.fetch = async () => { if (++calls === 1) throw new TypeError('fetch failed'); return reply(200, { choices: [{ message: { role: 'assistant', content: 'ok' } }] }); };
