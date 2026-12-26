@@ -93,6 +93,8 @@ export function checkText(words: string, facts: Facts, docs: Doc[], today: strin
   const problems: string[] = [];
 
   const amounts = new Set<number>([LOCKER_PER_DAY, THRESHOLD, c.principal, c.interest ?? -1, c.lockerOwed, c.total, c.stillOwed, facts.amountPaid ?? -1, ...facts.assets.map(a => a.balance)]);
+  // While the bank still holds the money, a letter may ask for the balance and the delay money in one sum.
+  if (!facts.depositsPaidOn) for (const owed of [c.interest ?? 0, c.total]) amounts.add(c.principal + owed);
   const delay = new Set<number>([LOCKER_PER_DAY, c.interest ?? -1, c.lockerOwed, c.total, c.stillOwed]);
   for (const a of amountsIn(text)) {
     if (!amounts.has(a.value)) problems.push(`${a.text} does not come from the case papers or the calculation.`);
@@ -140,6 +142,18 @@ export function checkParas(kind: LetterKind, parts: string[], facts: Facts): str
   const needsRule = kind === 'complaint' || kind === 'shortfall' || kind === 'ombudsman';
   if (needsRule && !problems.size && !named.some(p => delay.includes(p))) problems.add(`Name the rule the bank broke by being late. ${rules}`);
   return [...problems];
+}
+
+/** Lists accounts a letter must not claim under the 15-day rule, and numbers it calls unknown. */
+export function checkAccounts(text: string, facts: Facts): string[] {
+  const problems: string[] = [];
+  const parts = text.split(/\n|(?<=[.!?])\s+(?=\D)/).filter(s => !/\b(?:not (?:cover\w*|part|includ\w*|claim\w*|apply|under|about)|separate(?:ly)?|except|excluding|excluded|apart)\b/i.test(s));
+  for (const a of facts.assets.filter(a => a.kind === 'govt_scheme')) {
+    const digits = (a.number ?? '').replace(/\D/g, ''), label = a.label.toLowerCase();
+    if (parts.some(s => s.toLowerCase().includes(label) || (digits.length > 3 && s.replace(/(?<=\d)[\s-]+(?=\d)/g, '').includes(digits)))) problems.push(`The ${a.label} is a government scheme, so the 15-day rule does not cover it. Leave it out of this letter.`);
+  }
+  if (/\bnumber\s*(?::|is|was)?\s*(?:unknown|not (?:known|given|provided|available|recorded))\b/i.test(text)) problems.push('Do not write that a number is unknown. Name the account without its number.');
+  return problems;
 }
 
 /** The words that show a letter answers a demand. */

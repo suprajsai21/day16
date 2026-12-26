@@ -1,6 +1,6 @@
 import { caseParas, clock, checkDemand, routeAssets } from '../shared/engine.ts';
 import { aiNote } from '../shared/extras.ts';
-import { checkComplete, checkLetterKind, checkParas, checkText, onlyAmountLine, parasIn, quoteIsIn, repliesReceived, saysReceived, valueMatchesQuote } from '../shared/guard.ts';
+import { checkAccounts, checkComplete, checkLetterKind, checkParas, checkText, onlyAmountLine, parasIn, quoteIsIn, repliesReceived, saysReceived, valueMatchesQuote } from '../shared/guard.ts';
 import { isIsoDate, longDate, rupees } from '../shared/dates.ts';
 import { hasUnrelated, isWrittenIn, strayWords } from '../shared/languages.ts';
 import { FORMS, OMBUDSMAN, RULES } from '../shared/rules.ts';
@@ -232,7 +232,7 @@ const HANDLERS: Record<string, (a: Record<string, unknown>, c: ToolContext) => {
     const title = `Drafted the ${LETTERS[kind]}`;
     const wrongTime = checkLetterKind(kind, c.state.facts, c.today);
     const full = [subject, ...paragraphs].join('\n');
-    const problems = [...(wrongTime ? [wrongTime] : []), ...(paragraphs.length < 2 || paragraphs.length > 7 ? [`Use 2 to 6 paragraphs. This letter has ${paragraphs.length}.`] : []), ...strayIn('English', full, c), ...checkText(full, c.state.facts, c.docs, c.today), ...(wrongTime ? [] : checkParas(kind, [subject, ...paragraphs], c.state.facts)),
+    const problems = [...(wrongTime ? [wrongTime] : []), ...(paragraphs.length < 2 || paragraphs.length > 7 ? [`Use 2 to 6 paragraphs. This letter has ${paragraphs.length}.`] : []), ...strayIn('English', full, c), ...checkText(full, c.state.facts, c.docs, c.today), ...(wrongTime ? [] : [...checkParas(kind, [subject, ...paragraphs], c.state.facts), ...checkAccounts(full, c.state.facts)]),
       ...(wrongTime ? [] : improve(c, 'letter', checkComplete(kind, full, c.state.facts, c.state.findings.filter(f => !c.oldFindings?.includes(f.id)), c.today), list => `The letter leaves out ${list.join('; ')}.`))];
     if (problems.length) return { title: `${title}, then sent it back`, result: problems.join(' '), output: { accepted: false, problems }, rejected: true, notNow: wrongTime !== null };
     const letter = { id: newId('letter'), kind, date: c.today, subject, paragraphs, paras: [...new Set(parasIn(full))], status: 'waiting' as const };
