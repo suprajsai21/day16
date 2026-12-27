@@ -130,4 +130,4 @@ To host your own copy for free, use the button. Render asks for your OpenRouter 
 - [RBI (Commercial Banks – Responsible Business Conduct) Directions, 2025](https://rbi.org.in/Scripts/NotificationUser.aspx?Id=13140&Mode=0), updated 1 October 2026, paras 281 to 324
 - [Reserve Bank – Integrated Ombudsman Scheme, 2026](https://www.rbi.org.in/commonman/Upload/English/FAQs/PDFs/RBIOS01072026.pdf)
 
-People, banks and account numbers in the samples are invented. The look and motion of the site are inspired by [verseatile.live](https://verseatile.live/); the code and words are our own. Built with the help of Claude Code.
+People, banks and account numbers in the samples are invented. The look and motion of the site are inspired by [verseatile.live](https://verseatile.live/); the code and words are our own.
